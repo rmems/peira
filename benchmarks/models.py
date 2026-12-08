@@ -67,60 +67,6 @@ def default_quantization_registry() -> QuantizationRegistry:
             notes="Baseline FP16 evaluation path.",
         )
     )
-    registry.register(
-        QuantizationProfile(
-            name="awq",
-            precision="int4",
-            format="awq",
-            bits=4,
-            supported=True,
-            notes="Activation-aware weight quantization.",
-        )
-    )
-    registry.register(
-        QuantizationProfile(
-            name="gptq",
-            precision="int4",
-            format="gptq",
-            bits=4,
-            supported=True,
-            notes="GPTQ static quantization.",
-        )
-    )
-    registry.register(
-        QuantizationProfile(
-            name="gguf",
-            precision="int4",
-            format="gguf",
-            bits=4,
-            supported=True,
-            notes="GGUF quantized weights.",
-        )
-    )
-    registry.register(
-        QuantizationProfile(
-            name="ternary",
-            precision="int2",
-            format="ternary",
-            bits=2,
-            supported=True,
-            notes="Ternary {-1,0,+1} weights (GOZ1 ternary payload without full SAAQ metadata).",
-        )
-    )
-    registry.register(
-        QuantizationProfile(
-            name="saaq",
-            precision="int2",
-            format="goz1",
-            bits=2,
-            supported=True,
-            notes=(
-                "SAAQ (Spiking Adaptive Activity Quantization) path for GOZ1 packs: "
-                "ternary_snn experts + preserve routers/norms; metrics often imported "
-                "from grok-ozempic experiments rather than full in-process inference."
-            ),
-        )
-    )
     return registry
 
 
@@ -218,15 +164,7 @@ class MockModelAdapter:
         return int.from_bytes(digest[:2], "big") / 65535.0 * 0.05
 
     def _correct_rate(self) -> float:
-        rates = {
-            "fp16": 0.86,
-            "awq": 0.84,
-            "gptq": 0.83,
-            "gguf": 0.82,
-            "ternary": 0.78,
-            "saaq": 0.79,
-        }
-        return rates.get(self._profile.name, 0.8)
+        return 0.86 if self._profile.name == "fp16" else 0.8
 
     @staticmethod
     def _mutate_reference(reference: str, rng: random.Random) -> str:

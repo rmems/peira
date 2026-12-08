@@ -1,7 +1,6 @@
 """Rendering inputs, not a qualification engine or an evaluator (#45/#49).
 
-Prepared summaries retain upstream definitions and intervals. Legacy GOZ1
-observations use the existing importer and are explicitly unqualified.
+Prepared summaries retain upstream definitions and intervals.
 """
 
 from __future__ import annotations
@@ -11,7 +10,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-from peira.legacy_evidence import legacy_records
 from peira.report_models import (
     CONTEXT_KEYS,
     EvidenceArchive,
@@ -64,26 +62,19 @@ def _load_archive(
         raise ValueError(f"duplicate archived input: {path}")
     seen.add(resolved)
     raw, digest = read_json(path)
-    legacy = _is_legacy(raw)
-    records = _parse_records(raw, path, legacy)
+    records = _parse_records(raw, path)
     source = {
         "path": str(path),
         "sha256": digest,
         "run": raw.get("run", {}),
         "provenance": raw.get("provenance", {}),
-        "legacy": legacy,
+        "legacy": False,
     }
-    return source, _cohorts(records, str(path), legacy=legacy)
+    return source, _cohorts(records, str(path))
 
 
-def _is_legacy(raw: dict[str, Any]) -> bool:
-    return "records" not in raw and raw.get("schema_version") != "peira.plot-evidence.v1"
-
-
-def _parse_records(raw: dict[str, Any], path: Path, legacy: bool) -> list[EvidenceRecord]:
+def _parse_records(raw: dict[str, Any], path: Path) -> list[EvidenceRecord]:
     try:
-        if legacy:
-            return legacy_records(raw, path)
         return list(EvidenceArchive.model_validate(raw).records)
     except (ValueError, TypeError) as exc:
         raise ValueError(f"invalid archive {path}: {exc}") from exc
@@ -109,12 +100,12 @@ def _all_known(values: Any) -> bool:
 
 
 def _cohorts(
-    records: list[EvidenceRecord], source: str, *, legacy: bool
+    records: list[EvidenceRecord], source: str
 ) -> list[dict[str, Any]]:
     cohorts: dict[str, dict[str, Any]] = {}
     seen: set[str] = set()
     for index, record in enumerate(records):
-        _place_record(cohorts, record, index, source, (legacy, seen))
+        _place_record(cohorts, record, index, source, seen)
     return list(cohorts.values())
 
 
@@ -123,17 +114,16 @@ def _place_record(
     record: EvidenceRecord,
     index: int,
     source: str,
-    placement: tuple[bool, set[str]],
+    seen: set[str],
 ) -> None:
-    legacy, seen = placement
     fields = record.model_dump(
         exclude={"series", "metrics", "block_index", "source_artifacts"}
     )
     complete = _context_complete(record)
     base_key = json.dumps(fields, sort_keys=True, allow_nan=False)
     _reject_repeat(seen, record, base_key, source)
-    key = f"{base_key}:{index}" if not legacy and not complete else base_key
-    policy = _comparison_policy(legacy, complete)
+    key = base_key if complete else f"{base_key}:{index}"
+    policy = "compatible prepared summaries" if complete else "isolated: incomplete context"
     cohort = _cohort_for(cohorts, fields, source, key, policy)
     for metric in record.metrics:
         _add_metric(cohort, record, metric, source)
@@ -147,14 +137,6 @@ def _context_complete(record: EvidenceRecord) -> bool:
     if record.sample_count is None or record.repeat_count is None:
         return False
     return record.seed_policy != "unknown"
-
-
-def _comparison_policy(legacy: bool, complete: bool) -> str:
-    if legacy:
-        return "legacy observations: unqualified"
-    if complete:
-        return "compatible prepared summaries"
-    return "isolated: incomplete context"
 
 
 def _cohort_for(
