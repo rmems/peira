@@ -6,12 +6,7 @@
     "name": "toy-model",
     "revision": "local"
   },
-  "quantization": [
-    "fp16",
-    "awq",
-    "gptq",
-    "gguf"
-  ],
+  "quantization": ["fp16"],
   "dataset_cache": {
     "mode": "prefer-cache"
   },

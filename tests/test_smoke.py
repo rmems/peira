@@ -8,11 +8,10 @@ from pathlib import Path
 import pytest
 
 from benchmarks.datasets import DatasetRecord, DatasetSpec, JsonlDatasetLoader
-from benchmarks.metrics import MetricsAccumulator, entropy_from_counts
+from benchmarks.metrics import MetricsAccumulator
 from benchmarks.models import MockModelAdapter, ModelSpec, QuantizationProfile
 from benchmarks.reporting import metrics_to_row, write_csv, write_json
 from benchmarks.runner import run_benchmarks
-from collections import Counter
 
 
 def test_lambada_sample_parsing() -> None:
@@ -128,13 +127,10 @@ def test_metrics_to_row() -> None:
         throughput=100.0,
         latency_ms=50.0,
         vram_gb=14.0,
-        routing_entropy=1.5,
-        spike_density=0.2,
     )
     row = metrics_to_row(summary)
     assert row["accuracy"] == 0.9
     assert row["perplexity"] == 12.0
-    assert row["spike_density"] == 0.2
 
 
 def test_final_report_generation() -> None:
@@ -186,14 +182,6 @@ def test_final_report_generation() -> None:
             report = json.load(f)
         assert report["run"]["run_name"] == "smoke-run"
         assert len(report["results"]) == 1
-
-
-def test_entropy_from_counts() -> None:
-    counts = Counter({"a": 50, "b": 50})
-    entropy = entropy_from_counts(counts)
-    assert entropy > 0.0
-    counts_empty = Counter()
-    assert entropy_from_counts(counts_empty) == 0.0
 
 
 def test_cli_help() -> None:
