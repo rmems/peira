@@ -27,11 +27,8 @@ from benchmarks.models import (
 from benchmarks.wikitext.scoring import language_model_corpus_prediction
 from benchmarks.reporting import metrics_to_row, telemetry_to_row, write_csv, write_json
 from benchmarks.telemetry import (
-    CorinthCanalArtifact,
-    MyelinAcceleratorArtifact,
     TelemetrySnapshot,
     collect_telemetry_snapshot,
-    merge_upstream_artifacts,
     telemetry_to_dict,
     write_telemetry_json,
 )
@@ -201,69 +198,13 @@ def _apply_dataset_cache_defaults(
     return spec
 
 
-def _load_upstream_telemetry(
-    config: dict[str, Any],
-    base_path: Path,
-    telemetry: TelemetrySnapshot,
-    corinth_canal_dir: Path | None = None,
-) -> tuple[TelemetrySnapshot, CorinthCanalArtifact | None]:
-    """Load optional upstream telemetry artifacts referenced by the config or CLI.
-
-    Missing SAAQ / myelin files are skipped so a GOZ1-only run still completes.
-    """
-    corinth = None
-    myelin = None
-
-    telemetry_cfg = config.get("telemetry") or {}
-    corinth_source = _resolve_corinth_source(telemetry_cfg, base_path, corinth_canal_dir)
-    if corinth_source is not None:
-        corinth = CorinthCanalArtifact.try_from_path(corinth_source)
-
-    myelin_path = telemetry_cfg.get("myelin_accelerator_path")
-    if myelin_path:
-        myelin_resolved = Path(myelin_path)
-        if not myelin_resolved.is_absolute():
-            myelin_resolved = base_path / myelin_resolved
-        if myelin_resolved.exists():
-            myelin = MyelinAcceleratorArtifact.from_file(myelin_resolved)
-
-    return merge_upstream_artifacts(telemetry, corinth=corinth, myelin=myelin), corinth
-
-
-def _resolve_corinth_source(
-    telemetry_cfg: dict[str, Any],
-    base_path: Path,
-    corinth_canal_dir: Path | None,
-) -> Path | None:
-    if corinth_canal_dir is not None:
-        return corinth_canal_dir
-    raw = telemetry_cfg.get("corinth_canal_dir") or telemetry_cfg.get("corinth_canal_path")
-    if not raw:
-        return None
-    path = Path(raw).expanduser()
-    if not path.is_absolute():
-        path = base_path / path
-    return path
-
-
-def _with_corinth_dir(config: dict[str, Any], corinth_canal_dir: Path) -> dict[str, Any]:
-    copied = dict(config)
-    telemetry_cfg = dict(config.get("telemetry") or {})
-    telemetry_cfg["corinth_canal_dir"] = str(corinth_canal_dir)
-    copied["telemetry"] = telemetry_cfg
-    return copied
-
-
 def run_benchmarks(
     config_path: Path,
     output_dir: Path,
     formats: list[str],
     seed_override: int | None = None,
-    corinth_canal_dir: Path | None = None,
 ) -> RunMetadata:
     config = load_config(config_path)
-    if corinth_canal_dir is not None:
-        config = _with_corinth_dir(config, corinth_canal_dir)
     metadata, _results = run_benchmarks_from_config(
         config,
         output_dir,
@@ -282,58 +223,28 @@ def run_benchmarks_from_config(
     *,
     config_base_path: Path,
 ) -> tuple[RunMetadata, list[DatasetResult]]:
-    """Run a benchmark from an in-memory config (used by the matrix runner)."""
+    """Run a benchmark from an in-memory config."""
     run_name = config.get("run_name", "benchmark-run")
     seed = seed_override if seed_override is not None else config.get("seed", 0)
-    metadata, corinth = _attach_telemetry(
-        build_metadata(run_name, seed),
-        config,
-        config_base_path,
-    )
+    metadata = build_metadata(run_name, seed)
     model_spec = ModelSpec.from_dict(config["model"])
-    results = _evaluate_matrix_cell(
+    results = _evaluate_datasets(
         model_spec,
         load_datasets(config, config_base_path),
         config.get("quantization") or ["fp16"],
-        _EvalContext(seed=seed, telemetry=metadata.telemetry, corinth=corinth),
+        _EvalContext(seed=seed, telemetry=metadata.telemetry),
     )
     write_reports(output_dir, formats, metadata, model_spec, results)
     return metadata, results
-
-
-def _attach_telemetry(
-    metadata: RunMetadata,
-    config: dict[str, Any],
-    config_base_path: Path,
-) -> tuple[RunMetadata, CorinthCanalArtifact | None]:
-    telemetry, corinth = _load_upstream_telemetry(
-        config,
-        config_base_path,
-        metadata.telemetry,
-    )
-    return RunMetadata(
-        run_id=metadata.run_id,
-        run_name=metadata.run_name,
-        seed=metadata.seed,
-        git_commit=metadata.git_commit,
-        git_branch=metadata.git_branch,
-        host=metadata.host,
-        os=metadata.os,
-        cpu=metadata.cpu,
-        cpu_count=metadata.cpu_count,
-        timestamp=metadata.timestamp,
-        telemetry=telemetry,
-    ), corinth
 
 
 @dataclass(frozen=True)
 class _EvalContext:
     seed: int
     telemetry: TelemetrySnapshot
-    corinth: CorinthCanalArtifact | None = None
 
 
-def _evaluate_matrix_cell(
+def _evaluate_datasets(
     model_spec: ModelSpec,
     datasets: list[LoadedDataset],
     quantization_names: list[str],
@@ -357,8 +268,6 @@ def _evaluate_dataset(
 ) -> DatasetResult:
     scoped = scoped_seed(ctx.seed, adapter.spec.name, dataset.spec.name)
     accumulator = MetricsAccumulator()
-    if ctx.corinth is not None:
-        accumulator.apply_saaq(ctx.corinth.to_saaq_overlay())
     language_modeling = _language_modeling(dataset)
     if language_modeling and dataset.records:
         prediction = language_model_corpus_prediction(adapter, dataset.records)

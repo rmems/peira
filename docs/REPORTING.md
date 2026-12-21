@@ -12,7 +12,6 @@ installs the optional plot dependencies and regenerates the fixture reports:
 ```bash
 uv run --frozen --extra plots python scripts/plot_reports.py \
   --input tests/fixtures/plot_evidence.sample.json \
-  --input tests/fixtures/goz_multiblock_metrics.sample.json \
   --config configs/plots.sample.json --output-dir reports
 ```
 
@@ -121,34 +120,7 @@ series/metric/block observations are rejected even when incomplete context
 would otherwise isolate them. Prepare repeated observations and their
 uncertainty upstream instead of treating repeats as independent results.
 
-## Legacy GOZ1 compatibility and limits
-
-Raw grok-ozempic multiblock (`chain.per_block`) and route-preservation
-(`pilot` + `summary`) JSON, plus normalized `*.goz-import.json` reports with a
-supported GOZ1 schema, use the existing importer. Existing readers/reports are
-unchanged. Retained views include top-1/top-2 route agreement and residual drift
-vs block, block-output cosine and expert-load JS divergence. Missing expected
-`expert_only`/`fp16_control` arms or declared blocks are visible as missing.
-Malformed rows and unknown schema versions fail closed, not silently filtered.
-A present legacy metric that is non-numeric, boolean, or non-finite is rejected;
-null and omitted metrics stay missing. An empty normalized result object is
-rejected rather than shown as an unknown series. Imported `source_path` values
-are provenance labels in cohort context and are not opened or resolved.
-
-Legacy data is labelled `import / fixture-or-unknown / unknown` and
-`legacy observations: unqualified`. Explicit fixture markers are honored;
-filenames, certification booleans, speed fields or apparent real-world values
-never imply measured execution. Token counts are preserved in context but **not
-converted to sample counts**. The route-preservation report's threshold `fail`
-statuses stay in notes alongside their available observations; a gate failure is
-not an execution failure. Legacy imports that discarded gate metadata cannot
-reconstruct it: the report labels that status unknown and retains the archive hash.
-
-Old benchmark/matrix speed and VRAM presets lack sufficient provenance and are
-not automatically plotted as performance. They get an actionable error asking
-for prepared summaries; their legacy writers/readers remain usable unchanged.
-CSV-only inputs are not accepted: use the richer paired archived JSON to avoid
-losing context, provenance or uncertainty definitions.
+Archived quantization experiments are rendered by [Magere-Brug](https://github.com/rmems/magere-brug).
 
 ## Relationship to qualification (#45/#49)
 
@@ -172,5 +144,5 @@ uv run pytest tests/test_plot_reports.py -q
 ```
 
 CI runs both core and plots environments. Public-interface tests cover missing,
-empty, malformed, partial, incompatible and real-shaped multi-track/GOZ1 fixture
+empty, malformed, partial, incompatible and real-shaped multi-track fixture
 archives, preserving uncertainty/failures/hashes and deterministic PNG regeneration.

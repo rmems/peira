@@ -4,14 +4,10 @@ Guidance for coding agents (Amp, Codex, Cursor, Claude Code, and others) working
 
 ## Purpose
 
-`peira` is a neutral benchmark harness for hybrid MoE/SNN quantization experiments
-(see `README.md`). It owns evaluation scripts and dataset loaders, artifact manifest ingestion
-(magere-brug handoff JSON/YAML), metric collection, CSV/JSON/Markdown reports, and the GOZ1/SAAQ
-evaluation path for `rmems/grok-ozempic` packs. It does **not** own quantization kernels or GOZ1
-packing (`grok-ozempic`, `myelin-accelerator`), precision-tier inventory (`xai-dissect`), or SAAQ
-calibration loops (`corinth-canal`, `magere-brug`).
+`peira` is the post-training LLM evaluation harness. See `README.md` for
+scope and the links to the training and dataset repositories.
 
-Distribution / import names: `peira` (slug and PyPI), `peira` (import).
+Distribution and import name: `peira`.
 
 ## Layout
 
@@ -20,7 +16,7 @@ Distribution / import names: `peira` (slug and PyPI), `peira` (import).
 | `src/peira/` | Library package |
 | `scripts/` | CLI entry points (`benchmark.py`, `run_smoke_benchmark.py`, ...) |
 | `benchmarks/` | Benchmark definitions |
-| `configs/` | Sample benchmark, dataset, manifest and matrix configs |
+| `configs/` | Sample benchmark, dataset and plot configs |
 | `tests/` (+ `tests/fixtures/`) | pytest suite |
 | `reports/`, `docs/` | Generated/sample reports and documentation |
 
@@ -39,9 +35,7 @@ uv run pytest -q
 uv run python scripts/run_smoke_benchmark.py --help
 ```
 
-Other workflows: `benchmark-smoke.yml` and `mini-eval-smoke.yml` run
-`uv run python scripts/run_smoke_benchmark.py ...` and `uv run pytest tests/test_smoke.py -q`;
-`manifest-ingestion.yml` runs `uv run pytest tests/test_manifest.py -q`.
+The smoke workflows exercise the LLM fixture and its report outputs.
 
 ## Conventions visible in the repo
 
@@ -49,5 +43,5 @@ Other workflows: `benchmark-smoke.yml` and `mini-eval-smoke.yml` run
   `target-version = "py314"`). Import sorting (`I`) is intentionally not enabled yet.
 - pytest runs with `pythonpath = [".", "src"]` (`[tool.pytest.ini_options]`).
 - Use `uv sync --frozen`; don't regenerate `uv.lock` unless the change is about dependencies.
-- Commit subjects mostly follow Conventional Commits (`feat(matrix): ...`, `fix: ...`, `ci: ...`)
+- Commit subjects mostly follow Conventional Commits (`feat(eval): ...`, `fix: ...`, `ci: ...`)
   with the PR number appended.

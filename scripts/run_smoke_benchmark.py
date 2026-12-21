@@ -52,7 +52,7 @@ def main() -> None:
             "run_name": "smoke-benchmark",
             "seed": args.seed,
             "model": {"backend": "mock", "name": "smoke-model", "revision": "local"},
-            "quantization": ["fp16", "awq"],
+            "quantization": ["fp16"],
             "datasets": [
                 {
                     "name": "smoke",

@@ -19,10 +19,7 @@ dist/
 .coverage.*
 htmlcov/
 
-# Generated reports. Every documented entrypoint writes here by default
-# (`scripts/benchmark.py`, `run_smoke_benchmark.py`, `import_goz_experiment.py`,
-# `run_matrix.py`), so without this a quickstart run leaves the tree dirty and
-# run artifacts get committed by accident. The .gitkeep placeholders stay tracked.
+# Generated reports. Keep the committed .gitkeep placeholders.
 /reports/**
 !/reports/**/
 !/reports/**/.gitkeep

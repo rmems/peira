@@ -23,11 +23,6 @@ class MockPerformance:
 
 MOCK_PERFORMANCE_PRESETS: dict[str, MockPerformance] = {
     "fp16": MockPerformance(1200.0, 14.0),
-    "awq": MockPerformance(1700.0, 10.5),
-    "gptq": MockPerformance(1500.0, 11.0),
-    "gguf": MockPerformance(1400.0, 11.5),
-    "ternary": MockPerformance(900.0, 6.0),
-    "saaq": MockPerformance(950.0, 5.5),
 }
 
 
