@@ -68,3 +68,10 @@ def test_missing_math_keeps_code_in_its_own_denominator() -> None:
     assert summary["joint_correctness"] == {"numerator": 0, "denominator": 0}
     assert summary["missing_pairs"] == 1
     assert summary["unscorable_pairs"] == 0
+
+
+def test_shared_exclusion_counts_each_pair_once() -> None:
+    summary = summarize_pairs([("missing", "missing"), ("unscorable", "unscorable")])
+
+    assert summary["missing_pairs"] == 1
+    assert summary["unscorable_pairs"] == 1
