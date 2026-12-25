@@ -27,6 +27,18 @@
         "prompt": "The bees returned to the ___ at dusk.",
         "expected": "hive"
       }
+    },
+    {
+      "scorer_id": "classification-v1",
+      "case": {
+        "example_id": "toy:classification:001",
+        "dataset": "toy-arithmetic",
+        "split": "held-out",
+        "task": "classification",
+        "prompt": "Which number is even?",
+        "choices": ["9", "12", "15"],
+        "answer_index": 1
+      }
     }
   ],
   "gate_thresholds": {

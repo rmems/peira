@@ -36,7 +36,31 @@ class DatasetRelease(_ContractModel):
 
 class SuiteTask(_ContractModel):
     scorer_id: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*-v[1-9][0-9]*$")
-    case: DatasetCase
+    case: DatasetCase = Field(
+        json_schema_extra={
+            "if": {"properties": {"task": {"const": "classification"}}},
+            "then": {
+                "required": ["choices", "answer_index"],
+                "properties": {
+                    "choices": {
+                        "type": "array",
+                        "minItems": 2,
+                        "items": {"type": "string", "pattern": r"\S"},
+                    },
+                    "answer_index": {"type": "integer", "minimum": 0},
+                    "expected": {"anyOf": [{"type": "null"}, {"pattern": r"^\s*$"}]},
+                },
+            },
+            "else": {
+                "required": ["expected"],
+                "properties": {
+                    "expected": {"type": "string", "pattern": r"\S"},
+                    "choices": {"type": "null"},
+                    "answer_index": {"type": "null"},
+                },
+            },
+        }
+    )
 
 
 class PairedTest(_ContractModel):
