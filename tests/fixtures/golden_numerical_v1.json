@@ -1,0 +1,19 @@
+{
+  "dataset": "original-cpu-affine-vector",
+  "reference_rule": "Evaluate 2*x + 2 elementwise for x = [-1, 3, -3]. The reference is [0, 8, -4].",
+  "reference": [0, 8, -4],
+  "abs_tol": 0.25,
+  "rel_tol": 0.125,
+  "cases": [
+    {"id": "absolute-boundary", "observed": [0.25, 8, -4], "status": "pass", "reason": "within_tolerance", "denominator": 1},
+    {"id": "above-absolute-boundary", "observed": [0.28125, 8, -4], "status": "fail", "reason": "outside_tolerance", "denominator": 1},
+    {"id": "relative-boundary", "observed": [0, 7, -4], "status": "pass", "reason": "within_tolerance", "denominator": 1},
+    {"id": "below-relative-boundary", "observed": [0, 6.875, -4], "status": "fail", "reason": "outside_tolerance", "denominator": 1},
+    {"id": "non-finite", "observed": [0, 8, -4], "non_finite_index": 1, "status": "fail", "reason": "non_finite", "denominator": 1},
+    {"id": "nested-row", "observed": [[0], [8], [-4]], "status": "fail", "reason": "shape_mismatch", "denominator": 1},
+    {"id": "short-vector", "observed": [0], "status": "fail", "reason": "shape_mismatch", "denominator": 1},
+    {"id": "scalar", "observed": 0, "status": "fail", "reason": "shape_mismatch", "denominator": 1},
+    {"id": "missing", "observed": null, "status": "missing", "reason": "no_response", "denominator": 0},
+    {"id": "unsupported", "observed": [false, 8, -4], "status": "unscorable", "reason": "unsupported_value", "denominator": 0}
+  ]
+}

@@ -1,0 +1,85 @@
+"""Offline numerical-v1 scoring for non-empty rank-one binary64 vectors."""
+
+import math
+from dataclasses import dataclass
+from typing import ClassVar, Literal
+
+
+@dataclass(frozen=True)
+class NumericalVerdict:
+    scorer_id: ClassVar[str] = "numerical-v1"
+    status: Literal["pass", "fail", "missing", "unscorable"]
+    reason: str
+
+    @property
+    def denominator(self) -> int:
+        return int(self.status in ("pass", "fail"))
+
+
+def _binary64(value: object) -> float:
+    if type(value) not in (int, float):
+        raise TypeError("expected a numeric scalar")
+    return float(value)
+
+
+def _finite_reference(expected: list[int | float] | tuple[int | float, ...]) -> list[float]:
+    if not isinstance(expected, (list, tuple)) or not expected:
+        raise ValueError("reference must be a non-empty rank-one numeric vector")
+    try:
+        reference = [_binary64(value) for value in expected]
+    except (TypeError, OverflowError) as exc:
+        raise ValueError("reference must contain finite binary64 values") from exc
+    if not all(map(math.isfinite, reference)):
+        raise ValueError("reference must contain finite binary64 values")
+    return reference
+
+
+def _compare_vector(
+    observed: list | tuple, reference: list[float], abs_tol: float, rel_tol: float
+) -> NumericalVerdict:
+    if len(observed) != len(reference) or any(isinstance(value, (list, tuple)) for value in observed):
+        return NumericalVerdict("fail", "shape_mismatch")
+    try:
+        values = [_binary64(value) for value in observed]
+    except TypeError:
+        return NumericalVerdict("unscorable", "unsupported_value")
+    except OverflowError:
+        return NumericalVerdict("fail", "non_finite")
+    if not all(map(math.isfinite, values)):
+        return NumericalVerdict("fail", "non_finite")
+    for value, target in zip(values, reference, strict=True):
+        if not math.isclose(value, target, abs_tol=abs_tol, rel_tol=rel_tol):
+            return NumericalVerdict("fail", "outside_tolerance")
+    return NumericalVerdict("pass", "within_tolerance")
+
+
+def score_numerical_v1(
+    expected: list[int | float] | tuple[int | float, ...],
+    observed: object,
+    *,
+    abs_tol: float,
+    rel_tol: float,
+) -> NumericalVerdict:
+    """Score frozen data with elementwise math.isclose and exact shape matching.
+
+    The inclusive bound is max(abs_tol, rel_tol * max(abs(observed), abs(reference))).
+    Only Python int and float elements are converted to binary64. A missing
+    response is None. Unsupported values are unscorable. Numeric scalars
+    and nested sequences have the wrong shape. Invalid reference data or
+    tolerances raise ValueError, even when the response is missing.
+    """
+    try:
+        abs_tol = _binary64(abs_tol)
+        rel_tol = _binary64(rel_tol)
+    except (TypeError, OverflowError) as exc:
+        raise ValueError("invalid numerical tolerance") from exc
+    if not (0 <= abs_tol < math.inf and 0 <= rel_tol < 1):
+        raise ValueError("invalid numerical tolerance")
+    reference = _finite_reference(expected)
+    if observed is None:
+        return NumericalVerdict("missing", "no_response")
+    if isinstance(observed, (list, tuple)):
+        return _compare_vector(observed, reference, abs_tol, rel_tol)
+    if type(observed) in (int, float):
+        return NumericalVerdict("fail", "shape_mismatch")
+    return NumericalVerdict("unscorable", "unsupported_response")
