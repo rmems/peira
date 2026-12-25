@@ -19,9 +19,11 @@ def test_load_toy_suite() -> None:
     assert [(task.case.example_id, task.scorer_id) for task in suite.tasks] == [
         ("toy:sum:001", "exact-match-math-v1"),
         ("toy:cloze:001", "cloze-v1"),
+        ("toy:classification:001", "classification-v1"),
     ]
     assert suite.tasks[0].case.task is TaskKind.EXACT_MATCH_MATH
     assert suite.tasks[0].case.target == "17"
+    assert suite.tasks[2].case.target == "12"
     assert suite.gate_thresholds.min_pass_rate == 0.75
     assert suite.gate_thresholds.max_regressions == 0
     assert suite.gate_thresholds.paired_test.alpha == 0.05
@@ -67,3 +69,24 @@ def test_loader_rejects_invalid_suite(tmp_path, path, value, error) -> None:
 
     with pytest.raises(ValidationError, match=error):
         load_eval_suite(invalid)
+
+
+@pytest.mark.parametrize(
+    "task_index,missing_field,error",
+    [(0, "expected", "missing target"), (2, "choices", "malformed choices"),
+     (2, "answer_index", "missing target")],
+)
+def test_required_case_fields_depend_on_task_kind(tmp_path, task_index, missing_field, error) -> None:
+    schema = json.loads(_SCHEMA.read_text(encoding="utf-8"))
+    case_schema = schema["$defs"]["SuiteTask"]["properties"]["case"]
+    payload = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+    case = payload["tasks"][task_index]["case"]
+    assert case_schema["if"]["properties"]["task"]["const"] == "classification"
+    branch = "then" if case["task"] == "classification" else "else"
+    assert missing_field in case_schema[branch]["required"]
+    del case[missing_field]
+    path = tmp_path / "incomplete.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValidationError, match=error):
+        load_eval_suite(path)

@@ -26,7 +26,13 @@ Record the scorer version as part of each verdict. A version bump invalidates
 prior results for the affected scorer. Rerun the affected cases under the new
 version before comparing verdicts.
 
-V1 uses inline single-case tasks for the #69 workflow. Memory evaluation that
+V1 supports inline classification, cloze, perplexity, and exact-match math.
+Classification requires choices and an answer index. The other kinds require
+an expected answer. The loader also checks that the index is within the choices.
+
+The #69 VSET proving run requires a code-repair task representation and scorer
+integration. The current inline task vocabulary has no code-repair kind.
+Memory evaluation that
 requires ordered episodes, history and evidence references, reset policy or
 episode-level lineage should use a successor contract if those fields must
 be validated.

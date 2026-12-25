@@ -172,7 +172,61 @@
           "type": "string"
         },
         "case": {
-          "$ref": "#/$defs/DatasetCase"
+          "$ref": "#/$defs/DatasetCase",
+          "else": {
+            "properties": {
+              "expected": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "choices": {
+                "type": "null"
+              },
+              "answer_index": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "expected"
+            ]
+          },
+          "if": {
+            "properties": {
+              "task": {
+                "const": "classification"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "choices": {
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "minItems": 2,
+                "type": "array"
+              },
+              "answer_index": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^\\s*$"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "choices",
+              "answer_index"
+            ]
+          }
         }
       },
       "required": [
