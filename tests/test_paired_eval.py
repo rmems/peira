@@ -57,3 +57,14 @@ def test_empty_and_invalid_pairs() -> None:
     assert all(count == 0 for count in summary["cells"].values())
     with pytest.raises(ValueError, match="invalid paired verdict"):
         summarize_pairs([("pass", "timeout")])
+
+
+def test_missing_math_keeps_code_in_its_own_denominator() -> None:
+    summary = summarize_pairs([("missing", "pass")])
+
+    assert summary["total_pairs"] == 1
+    assert summary["math"] == {"pass": 0, "fail": 0, "missing": 1, "unscorable": 0, "denominator": 0}
+    assert summary["code"] == {"pass": 1, "fail": 0, "missing": 0, "unscorable": 0, "denominator": 1}
+    assert summary["joint_correctness"] == {"numerator": 0, "denominator": 0}
+    assert summary["missing_pairs"] == 1
+    assert summary["unscorable_pairs"] == 0
