@@ -1,0 +1,104 @@
+{
+  "confidence_level": 0.95,
+  "cases": [
+    {
+      "id": "clear-improvement",
+      "pairs": [
+        [false, true],
+        [true, true],
+        [false, true],
+        [false, false],
+        [false, true],
+        [false, true],
+        [true, false],
+        [false, true],
+        [false, true],
+        [true, true],
+        [false, true],
+        [false, true],
+        [false, false],
+        [false, true],
+        [false, true],
+        [false, true]
+      ],
+      "expected": {
+        "cell_counts": [2, 11, 1, 2],
+        "passes": [3, 13],
+        "denominator": 16,
+        "mcnemar_p_value": [13, 2048],
+        "wilson_intervals": [
+          [0.065915990714, 0.43008880962],
+          [0.56991119038, 0.934084009286]
+        ]
+      }
+    },
+    {
+      "id": "clear-regression",
+      "pairs": [
+        [true, false],
+        [true, true],
+        [true, false],
+        [false, false],
+        [true, false],
+        [true, false],
+        [false, true],
+        [true, false],
+        [true, false],
+        [true, true],
+        [true, false],
+        [true, false],
+        [false, false],
+        [true, false],
+        [true, false],
+        [true, false]
+      ],
+      "expected": {
+        "cell_counts": [2, 1, 11, 2],
+        "passes": [13, 3],
+        "denominator": 16,
+        "mcnemar_p_value": [13, 2048],
+        "wilson_intervals": [
+          [0.56991119038, 0.934084009286],
+          [0.065915990714, 0.43008880962]
+        ]
+      }
+    },
+    {
+      "id": "low-n-indeterminate",
+      "pairs": [
+        [false, true],
+        [true, true],
+        [false, true]
+      ],
+      "expected": {
+        "cell_counts": [0, 2, 0, 1],
+        "passes": [1, 3],
+        "denominator": 3,
+        "mcnemar_p_value": [1, 2],
+        "wilson_intervals": [
+          [0.06149194472, 0.792340399198],
+          [0.438502968245, 1]
+        ]
+      }
+    },
+    {
+      "id": "no-discordant-pairs",
+      "pairs": [
+        [true, true],
+        [false, false],
+        [true, true],
+        [false, false]
+      ],
+      "expected": {
+        "cell_counts": [2, 0, 0, 2],
+        "passes": [2, 2],
+        "denominator": 4,
+        "mcnemar_p_value": [1, 1],
+        "wilson_intervals": [
+          [0.150038989152, 0.849961010848],
+          [0.150038989152, 0.849961010848]
+        ]
+      }
+    }
+  ]
+}
