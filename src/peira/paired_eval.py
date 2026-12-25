@@ -30,22 +30,26 @@ def summarize_pairs(pairs: Iterable[tuple[Status, Status]]) -> dict:
         for math, code in product(_SCORED, repeat=2)
     }
 
-    def side(index: int) -> dict:
-        statuses = {
-            status: sum(count for pair, count in counts.items() if pair[index] == status)
-            for status in _STATUSES
-        }
-        return {**statuses, "denominator": statuses["pass"] + statuses["fail"]}
-
     return {
         "total_pairs": total,
-        "math": side(0),
-        "code": side(1),
+        "math": _summarize_side(counts, 0),
+        "code": _summarize_side(counts, 1),
         "cells": cells,
         "joint_correctness": {
             "numerator": cells["math_pass_code_pass"],
             "denominator": sum(cells.values()),
         },
-        "missing_pairs": sum(count for pair, count in counts.items() if "missing" in pair),
-        "unscorable_pairs": sum(count for pair, count in counts.items() if "unscorable" in pair),
+        "missing_pairs": _count_pairs_with(counts, "missing"),
+        "unscorable_pairs": _count_pairs_with(counts, "unscorable"),
     }
+
+
+def _summarize_side(counts: Counter[tuple[Status, Status]], index: int) -> dict[str, int]:
+    statuses = dict.fromkeys(_STATUSES, 0)
+    for pair, count in counts.items():
+        statuses[pair[index]] += count
+    return {**statuses, "denominator": statuses["pass"] + statuses["fail"]}
+
+
+def _count_pairs_with(counts: Counter[tuple[Status, Status]], status: Status) -> int:
+    return sum(count for pair, count in counts.items() if status in pair)
