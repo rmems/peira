@@ -45,12 +45,29 @@ def _compare_vector(
         return NumericalVerdict("unscorable", "unsupported_value")
     except OverflowError:
         return NumericalVerdict("fail", "non_finite")
+    return _compare_values(values, reference, abs_tol, rel_tol)
+
+
+def _compare_values(
+    values: list[float], reference: list[float], abs_tol: float, rel_tol: float
+) -> NumericalVerdict:
     if not all(map(math.isfinite, values)):
         return NumericalVerdict("fail", "non_finite")
     for value, target in zip(values, reference, strict=True):
         if not math.isclose(value, target, abs_tol=abs_tol, rel_tol=rel_tol):
             return NumericalVerdict("fail", "outside_tolerance")
     return NumericalVerdict("pass", "within_tolerance")
+
+
+def _validate_tolerances(abs_tol: float, rel_tol: float) -> tuple[float, float]:
+    try:
+        abs_tol = _binary64(abs_tol)
+        rel_tol = _binary64(rel_tol)
+    except (TypeError, OverflowError) as exc:
+        raise ValueError("invalid numerical tolerance") from exc
+    if not (0 <= abs_tol < math.inf and 0 <= rel_tol < 1):
+        raise ValueError("invalid numerical tolerance")
+    return abs_tol, rel_tol
 
 
 def score_numerical_v1(
@@ -68,13 +85,7 @@ def score_numerical_v1(
     and nested sequences have the wrong shape. Invalid reference data or
     tolerances raise ValueError, even when the response is missing.
     """
-    try:
-        abs_tol = _binary64(abs_tol)
-        rel_tol = _binary64(rel_tol)
-    except (TypeError, OverflowError) as exc:
-        raise ValueError("invalid numerical tolerance") from exc
-    if not (0 <= abs_tol < math.inf and 0 <= rel_tol < 1):
-        raise ValueError("invalid numerical tolerance")
+    abs_tol, rel_tol = _validate_tolerances(abs_tol, rel_tol)
     reference = _finite_reference(expected)
     if observed is None:
         return NumericalVerdict("missing", "no_response")
