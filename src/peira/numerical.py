@@ -16,8 +16,12 @@ class NumericalVerdict:
         return int(self.status in ("pass", "fail"))
 
 
+def _is_numeric_scalar(value: object) -> bool:
+    return type(value) in (int, float)
+
+
 def _binary64(value: object) -> float:
-    if type(value) not in (int, float):
+    if not _is_numeric_scalar(value):
         raise TypeError("expected a numeric scalar")
     return float(value)
 
@@ -39,10 +43,10 @@ def _compare_vector(
 ) -> NumericalVerdict:
     if len(observed) != len(reference) or any(isinstance(value, (list, tuple)) for value in observed):
         return NumericalVerdict("fail", "shape_mismatch")
-    try:
-        values = [_binary64(value) for value in observed]
-    except TypeError:
+    if not all(map(_is_numeric_scalar, observed)):
         return NumericalVerdict("unscorable", "unsupported_value")
+    try:
+        values = list(map(float, observed))
     except OverflowError:
         return NumericalVerdict("fail", "non_finite")
     return _compare_values(values, reference, abs_tol, rel_tol)
@@ -81,8 +85,10 @@ def score_numerical_v1(
 
     The inclusive bound is max(abs_tol, rel_tol * max(abs(observed), abs(reference))).
     Only Python int and float elements are converted to binary64. A missing
-    response is None. Unsupported values are unscorable. Numeric scalars
-    and nested sequences have the wrong shape. Invalid reference data or
+    response is None. Numeric scalars and nested sequences have the wrong
+    shape. For a shape-matched vector, any unsupported element makes the
+    whole response unscorable before checking for non-finite values or
+    conversion overflow. Invalid reference data or
     tolerances raise ValueError, even when the response is missing.
     """
     abs_tol, rel_tol = _validate_tolerances(abs_tol, rel_tol)
@@ -91,6 +97,6 @@ def score_numerical_v1(
         return NumericalVerdict("missing", "no_response")
     if isinstance(observed, (list, tuple)):
         return _compare_vector(observed, reference, abs_tol, rel_tol)
-    if type(observed) in (int, float):
+    if _is_numeric_scalar(observed):
         return NumericalVerdict("fail", "shape_mismatch")
     return NumericalVerdict("unscorable", "unsupported_response")

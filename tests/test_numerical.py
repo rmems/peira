@@ -39,3 +39,18 @@ def test_bad_reference_raises_even_for_missing_response(expected) -> None:
 def test_invalid_tolerances(abs_tol, rel_tol) -> None:
     with pytest.raises(ValueError, match="tolerance"):
         score_numerical_v1([0], None, abs_tol=abs_tol, rel_tol=rel_tol)
+
+
+@pytest.mark.parametrize("non_finite", [10**400, float("nan")], ids=["overflow", "nan"])
+@pytest.mark.parametrize("unsupported_first", [False, True])
+def test_unsupported_element_takes_precedence(non_finite, unsupported_first) -> None:
+    observed = ("bad", non_finite) if unsupported_first else (non_finite, "bad")
+    verdict = score_numerical_v1([0, 0], observed, abs_tol=0, rel_tol=0)
+    assert (verdict.status, verdict.reason, verdict.denominator) == (
+        "unscorable", "unsupported_value", 0
+    )
+
+
+def test_overflow_in_numeric_vector_is_scored_as_failure() -> None:
+    verdict = score_numerical_v1([0, 0], (10**400, 0), abs_tol=0, rel_tol=0)
+    assert (verdict.status, verdict.reason, verdict.denominator) == ("fail", "non_finite", 1)
