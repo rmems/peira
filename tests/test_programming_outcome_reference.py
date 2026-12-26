@@ -4,13 +4,16 @@ import json
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 _FIXTURE = Path(__file__).parent / "fixtures" / "programming_outcome_reference.json"
 
 
 def _classify(attempt: dict, expected: list[int]) -> str:
     match attempt["runner_status"]:
         case "completed":
-            if attempt["outputs"] == expected:
+            outputs = attempt["outputs"]
+            if outputs == expected and all(type(value) is int for value in outputs):
                 return "pass"
             return "wrong_answer"
         case "timeout":
@@ -46,3 +49,10 @@ def test_reference_outputs_and_verdict_accounting() -> None:
         "numerator": counts["pass"],
         "denominator": len(attempts),
     }
+
+
+@pytest.mark.parametrize("outputs", [[3.0, 2, 2, 0], [3, 2, 2, False]], ids=["float", "bool"])
+def test_completed_outputs_require_integer_types(outputs) -> None:
+    attempt = {"runner_status": "completed", "outputs": outputs}
+
+    assert _classify(attempt, [3, 2, 2, 0]) == "wrong_answer"
