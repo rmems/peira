@@ -1,0 +1,23 @@
+{
+  "task_id": "toy:count-slots:001",
+  "language": "python",
+  "prompt": "Count the integers in [start, stop) that are also in [0, 10). For start=2 and stop=5, return 3.",
+  "checks": [
+    {"id": "public-sample", "start": 2, "stop": 5, "expected": 3},
+    {"id": "left-clipping", "start": -2, "stop": 2, "expected": 2},
+    {"id": "right-clipping", "start": 8, "stop": 12, "expected": 2},
+    {"id": "empty-interval", "start": 4, "stop": 4, "expected": 0}
+  ],
+  "attempts": [
+    {"id": "correct", "runner_status": "completed", "outputs": [3, 2, 2, 0], "verdict": "pass"},
+    {"id": "sample-only", "runner_status": "completed", "outputs": [3, 3, 3, 3], "verdict": "wrong_answer"},
+    {"id": "boundary-error", "runner_status": "completed", "outputs": [3, 2, 2, 1], "verdict": "wrong_answer"},
+    {"id": "timeout-after-sample", "runner_status": "timeout", "outputs": [3], "verdict": "timeout"},
+    {"id": "missing-runner", "runner_status": "runner_unavailable", "outputs": null, "verdict": "runner_unavailable"}
+  ],
+  "expected_accounting": {
+    "verdict_counts": {"pass": 1, "wrong_answer": 2, "timeout": 1, "runner_unavailable": 1},
+    "scored": {"numerator": 1, "denominator": 4},
+    "scheduled": {"numerator": 1, "denominator": 5}
+  }
+}
