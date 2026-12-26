@@ -1,0 +1,52 @@
+{
+  "schema_version": "peira.eval-suite.v1",
+  "dataset_release": {
+    "repository": "https://github.com/example/peira-toy-fixture",
+    "revision": "0123456789abcdef0123456789abcdef01234567",
+    "source_path": "fixtures/toy-eval.jsonl"
+  },
+  "tasks": [
+    {
+      "scorer_id": "exact-match-math-v1",
+      "case": {
+        "example_id": "toy:sum:001",
+        "dataset": "toy-arithmetic",
+        "split": "held-out",
+        "task": "exact_match_math",
+        "prompt": "A box contains three packs of four pencils and five loose pencils. How many pencils are in the box?",
+        "expected": "17"
+      }
+    },
+    {
+      "scorer_id": "cloze-v1",
+      "case": {
+        "example_id": "toy:cloze:001",
+        "dataset": "toy-language",
+        "split": "held-out",
+        "task": "cloze",
+        "prompt": "The bees returned to the ___ at dusk.",
+        "expected": "hive"
+      }
+    },
+    {
+      "scorer_id": "classification-v1",
+      "case": {
+        "example_id": "toy:classification:001",
+        "dataset": "toy-arithmetic",
+        "split": "held-out",
+        "task": "classification",
+        "prompt": "Which number is even?",
+        "choices": ["9", "12", "15"],
+        "answer_index": 1
+      }
+    }
+  ],
+  "gate_thresholds": {
+    "min_pass_rate": 0.75,
+    "max_regressions": 0,
+    "paired_test": {
+      "method": "mcnemar",
+      "alpha": 0.05
+    }
+  }
+}

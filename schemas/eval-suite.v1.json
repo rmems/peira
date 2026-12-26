@@ -1,0 +1,281 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "DatasetCase": {
+      "additionalProperties": false,
+      "description": "Canonical scored example shared by every dataset family.\n\nLoader rows stay as ``DatasetRecord``. Convert with ``record_to_case`` /\n``case_to_record`` / ``cases_from_loaded``.",
+      "properties": {
+        "example_id": {
+          "minLength": 1,
+          "title": "Example Id",
+          "type": "string"
+        },
+        "dataset": {
+          "minLength": 1,
+          "title": "Dataset",
+          "type": "string"
+        },
+        "split": {
+          "minLength": 1,
+          "title": "Split",
+          "type": "string"
+        },
+        "prompt": {
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "task": {
+          "$ref": "#/$defs/TaskKind"
+        },
+        "expected": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected"
+        },
+        "choices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Choices"
+        },
+        "answer_index": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer Index"
+        },
+        "source": {
+          "default": "jsonl",
+          "title": "Source",
+          "type": "string"
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "title": "Metadata",
+          "type": "object"
+        }
+      },
+      "required": [
+        "example_id",
+        "dataset",
+        "split",
+        "prompt",
+        "task"
+      ],
+      "title": "DatasetCase",
+      "type": "object"
+    },
+    "DatasetRelease": {
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "pattern": "^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$",
+          "title": "Repository",
+          "type": "string"
+        },
+        "revision": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Revision",
+          "type": "string"
+        },
+        "source_path": {
+          "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$",
+          "title": "Source Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "revision",
+        "source_path"
+      ],
+      "title": "DatasetRelease",
+      "type": "object"
+    },
+    "GateThresholds": {
+      "additionalProperties": false,
+      "properties": {
+        "min_pass_rate": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Pass Rate",
+          "type": "number"
+        },
+        "max_regressions": {
+          "minimum": 0,
+          "title": "Max Regressions",
+          "type": "integer"
+        },
+        "paired_test": {
+          "$ref": "#/$defs/PairedTest"
+        }
+      },
+      "required": [
+        "min_pass_rate",
+        "max_regressions",
+        "paired_test"
+      ],
+      "title": "GateThresholds",
+      "type": "object"
+    },
+    "PairedTest": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "const": "mcnemar",
+          "title": "Method",
+          "type": "string"
+        },
+        "alpha": {
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Alpha",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method",
+        "alpha"
+      ],
+      "title": "PairedTest",
+      "type": "object"
+    },
+    "SuiteTask": {
+      "additionalProperties": false,
+      "properties": {
+        "scorer_id": {
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*-v[1-9][0-9]*$",
+          "title": "Scorer Id",
+          "type": "string"
+        },
+        "case": {
+          "$ref": "#/$defs/DatasetCase",
+          "else": {
+            "properties": {
+              "expected": {
+                "pattern": "\\S",
+                "type": "string"
+              },
+              "choices": {
+                "type": "null"
+              },
+              "answer_index": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "expected"
+            ]
+          },
+          "if": {
+            "properties": {
+              "task": {
+                "const": "classification"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "choices": {
+                "items": {
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "minItems": 2,
+                "type": "array"
+              },
+              "answer_index": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "pattern": "^\\s*$"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "choices",
+              "answer_index"
+            ]
+          }
+        }
+      },
+      "required": [
+        "scorer_id",
+        "case"
+      ],
+      "title": "SuiteTask",
+      "type": "object"
+    },
+    "TaskKind": {
+      "enum": [
+        "classification",
+        "cloze",
+        "perplexity",
+        "exact_match_math"
+      ],
+      "title": "TaskKind",
+      "type": "string"
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/rmems/peira/main/schemas/eval-suite.v1.json",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "peira.eval-suite.v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "dataset_release": {
+      "$ref": "#/$defs/DatasetRelease"
+    },
+    "tasks": {
+      "items": {
+        "$ref": "#/$defs/SuiteTask"
+      },
+      "minItems": 1,
+      "title": "Tasks",
+      "type": "array"
+    },
+    "gate_thresholds": {
+      "$ref": "#/$defs/GateThresholds"
+    }
+  },
+  "required": [
+    "schema_version",
+    "dataset_release",
+    "tasks",
+    "gate_thresholds"
+  ],
+  "title": "EvalSuite",
+  "type": "object"
+}
