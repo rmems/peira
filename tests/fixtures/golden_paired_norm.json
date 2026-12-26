@@ -1,0 +1,68 @@
+{
+  "description": "Original CPU L2 norm toy fixture. Inputs are length-2 vectors with signed integer entries representable in float64; outputs must be finite float64 scalars. Fixed inputs, no random seed. Relative tolerance is zero.",
+  "absolute_tolerance": 0.125,
+  "inputs": [
+    [-5, 12],
+    [8, -15],
+    [-7, -24]
+  ],
+  "expected": [13, 17, 25],
+  "cases": [
+    {
+      "id": "boundary",
+      "math": [13, 17, 25],
+      "code": [13.125, 17, 25],
+      "verdicts": ["pass", "pass"]
+    },
+    {
+      "id": "example_only",
+      "math": [13, 17, 25],
+      "code": [13, 13, 13],
+      "verdicts": ["pass", "fail"]
+    },
+    {
+      "id": "outside_boundary",
+      "math": [13.25, 17, 25],
+      "code": [13, 17, 25],
+      "verdicts": ["fail", "pass"]
+    },
+    {
+      "id": "same_wrong_answer",
+      "math": [17, 23, 31],
+      "code": [17, 23, 31],
+      "verdicts": ["fail", "fail"]
+    },
+    {
+      "id": "shape_error",
+      "math": [13, 17, 25],
+      "code": [
+        [13],
+        [17],
+        [25]
+      ],
+      "verdicts": ["pass", "fail"]
+    },
+    {
+      "id": "missing_math",
+      "math": null,
+      "code": [13, 17, 25],
+      "verdicts": ["missing", "pass"]
+    },
+    {
+      "id": "timeout",
+      "math": [13, 17, 25],
+      "code": {
+        "reason": "timeout"
+      },
+      "verdicts": ["pass", "unscorable"]
+    },
+    {
+      "id": "missing_and_unavailable",
+      "math": null,
+      "code": {
+        "reason": "evaluator_unavailable"
+      },
+      "verdicts": ["missing", "unscorable"]
+    }
+  ]
+}
