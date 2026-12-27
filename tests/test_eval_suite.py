@@ -181,3 +181,14 @@ def test_pass_rate_cannot_change_during_rounding(tmp_path, literal):
                     encoding="utf-8")
     with pytest.raises(ValueError, match="min_pass_rate"):
         load_eval_suite(path)
+
+
+def test_alpha_cannot_change_during_rounding(tmp_path):
+    path = tmp_path / "suite.json"
+    payload = _FIXTURE.read_text(encoding="utf-8")
+    path.write_text(
+        payload.replace('"alpha": 0.05', '"alpha": 0.050000000000000001'),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"paired_test\.alpha loses precision"):
+        load_eval_suite(path)
