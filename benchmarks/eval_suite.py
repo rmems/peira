@@ -106,7 +106,7 @@ def load_eval_suite(path: Path) -> EvalSuite:
     except RecursionError as exc:
         raise ValueError("manifest JSON is too deeply nested") from exc
     suite = EvalSuite.model_validate_json(raw, strict=True)
-    _check_exact_min_pass_rate(manifest)
+    _check_threshold_precision(manifest, suite.gate_thresholds)
     return suite
 
 
@@ -132,12 +132,12 @@ def _finite_float(value: str) -> Decimal:
         raise ValueError(f"JSON number is outside the supported decimal range: {value}") from exc
 
 
-def _check_exact_min_pass_rate(manifest: object) -> None:
-    if not isinstance(manifest, dict):
-        return
-    thresholds = manifest.get("gate_thresholds")
-    if not isinstance(thresholds, dict):
-        return
-    rate = thresholds.get("min_pass_rate")
-    if isinstance(rate, Decimal) and not 0 <= rate <= 1:
-        raise ValueError("min_pass_rate must be between 0 and 1 before rounding")
+def _check_threshold_precision(manifest: dict, gate: GateThresholds) -> None:
+    thresholds = manifest["gate_thresholds"]
+    fields = (
+        ("min_pass_rate", thresholds["min_pass_rate"], gate.min_pass_rate),
+        ("paired_test.alpha", thresholds["paired_test"]["alpha"], gate.paired_test.alpha),
+    )
+    for name, original, parsed in fields:
+        if original != Decimal(str(parsed)):
+            raise ValueError(f"{name} loses precision when converted to a float")

@@ -173,8 +173,8 @@ def test_excessive_json_nesting_fails_as_invalid_manifest(tmp_path):
         load_eval_suite(path)
 
 
-@pytest.mark.parametrize("literal", ["-1e-400", "1.00000000000000001"])
-def test_pass_rate_bounds_apply_before_rounding(tmp_path, literal):
+@pytest.mark.parametrize("literal", ["-1e-400", "1.00000000000000001", "0.50000000000000001", "1e-400"])
+def test_pass_rate_cannot_change_during_rounding(tmp_path, literal):
     path = tmp_path / "suite.json"
     payload = _FIXTURE.read_text(encoding="utf-8")
     path.write_text(payload.replace('"min_pass_rate": 0.75', f'"min_pass_rate": {literal}'),

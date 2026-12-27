@@ -36,7 +36,8 @@ repair as text. A scorer binding such as `doctest-v1` records intent for
 The loader rejects repeated JSON members and non-JSON numeric constants.
 For `answer_index` and `max_regressions`, use integer tokens such as `0`.
 Draft 2020-12 also treats `0.0` as an integer, while the strict loader
-requires integer token spelling.
+requires integer token spelling. Gate probabilities must also retain their
+numeric value when converted to a float and back through its decimal string.
 
 Memory evaluation that
 requires ordered episodes, history and evidence references, reset policy or
