@@ -2,6 +2,7 @@
 
 import json
 import math
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Literal, Self
 
@@ -96,7 +97,7 @@ def load_eval_suite(path: Path) -> EvalSuite:
     """Load a local JSON manifest without opening the pinned dataset."""
     raw = path.read_text(encoding="utf-8")
     try:
-        json.loads(
+        manifest = json.loads(
             raw,
             object_pairs_hook=_unique_members,
             parse_constant=_reject_constant,
@@ -104,7 +105,9 @@ def load_eval_suite(path: Path) -> EvalSuite:
         )
     except RecursionError as exc:
         raise ValueError("manifest JSON is too deeply nested") from exc
-    return EvalSuite.model_validate_json(raw, strict=True)
+    suite = EvalSuite.model_validate_json(raw, strict=True)
+    _check_exact_min_pass_rate(manifest)
+    return suite
 
 
 def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -120,8 +123,21 @@ def _reject_constant(value: str) -> None:
     raise ValueError(f"invalid JSON numeric constant: {value}")
 
 
-def _finite_float(value: str) -> float:
-    number = float(value)
-    if not math.isfinite(number):
+def _finite_float(value: str) -> Decimal:
+    if not math.isfinite(float(value)):
         raise ValueError(f"JSON number is outside the finite float range: {value}")
-    return number
+    try:
+        return Decimal(value)
+    except InvalidOperation as exc:
+        raise ValueError(f"JSON number is outside the supported decimal range: {value}") from exc
+
+
+def _check_exact_min_pass_rate(manifest: object) -> None:
+    if not isinstance(manifest, dict):
+        return
+    thresholds = manifest.get("gate_thresholds")
+    if not isinstance(thresholds, dict):
+        return
+    rate = thresholds.get("min_pass_rate")
+    if isinstance(rate, Decimal) and not 0 <= rate <= 1:
+        raise ValueError("min_pass_rate must be between 0 and 1 before rounding")

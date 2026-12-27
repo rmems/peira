@@ -171,3 +171,13 @@ def test_excessive_json_nesting_fails_as_invalid_manifest(tmp_path):
     path.write_text("[" * depth + "0" + "]" * depth, encoding="utf-8")
     with pytest.raises(ValueError):
         load_eval_suite(path)
+
+
+@pytest.mark.parametrize("literal", ["-1e-400", "1.00000000000000001"])
+def test_pass_rate_bounds_apply_before_rounding(tmp_path, literal):
+    path = tmp_path / "suite.json"
+    payload = _FIXTURE.read_text(encoding="utf-8")
+    path.write_text(payload.replace('"min_pass_rate": 0.75', f'"min_pass_rate": {literal}'),
+                    encoding="utf-8")
+    with pytest.raises(ValueError, match="min_pass_rate"):
+        load_eval_suite(path)
