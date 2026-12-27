@@ -1,9 +1,10 @@
 """Offline validation for the peira.eval-suite.v1 manifest."""
 
+import json
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from benchmarks.cases import DatasetCase, validate_case_batch
 
@@ -14,30 +15,24 @@ class _ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
+# Use a shared character class for Python strip() and ECMAScript validators.
+_WHITESPACE = r"\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+_NONBLANK = {"pattern": f"[^{_WHITESPACE}]"}
+_OWNER = r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?"
+_SEGMENT = r"([A-Za-z0-9_-][A-Za-z0-9_.-]*|\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\.\.[A-Za-z0-9_.-]+)"
+
+
 class DatasetRelease(_ContractModel):
-    repository: str = Field(pattern=r"^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$")
-    revision: str = Field(pattern=r"^[0-9a-f]{40}$")
-    source_path: str = Field(pattern=r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")
-
-    @field_validator("source_path")
-    @classmethod
-    def _reject_path_traversal(cls, value: str) -> str:
-        if {".", ".."}.intersection(value.split("/")):
-            raise ValueError("source_path must be a canonical repository-relative path")
-        return value
-
-    @field_validator("repository")
-    @classmethod
-    def _reject_dot_repository(cls, value: str) -> str:
-        if value.rsplit("/", 1)[1] in {".", ".."}:
-            raise ValueError("repository must name a GitHub repository")
-        return value
+    repository: str = Field(pattern=rf"^https://github\.com/{_OWNER}/{_SEGMENT}$")
+    revision: str = Field(pattern=r"^[0-9a-f]{40}$", min_length=40, max_length=40)
+    source_path: str = Field(pattern=rf"^{_SEGMENT}(/{_SEGMENT})*$")
 
 
 class SuiteTask(_ContractModel):
     scorer_id: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*-v[1-9][0-9]*$")
     case: DatasetCase = Field(
         json_schema_extra={
+            "properties": dict.fromkeys(("example_id", "dataset", "split", "source", "prompt"), _NONBLANK),
             "if": {"properties": {"task": {"const": "classification"}}},
             "then": {
                 "required": ["choices", "answer_index"],
@@ -45,16 +40,16 @@ class SuiteTask(_ContractModel):
                     "choices": {
                         "type": "array",
                         "minItems": 2,
-                        "items": {"type": "string", "pattern": r"\S"},
+                        "items": {"type": "string", **_NONBLANK},
                     },
                     "answer_index": {"type": "integer", "minimum": 0},
-                    "expected": {"anyOf": [{"type": "null"}, {"pattern": r"^\s*$"}]},
+                    "expected": {"anyOf": [{"type": "null"}, {"pattern": f"^[{_WHITESPACE}]*$"}]},
                 },
             },
             "else": {
                 "required": ["expected"],
                 "properties": {
-                    "expected": {"type": "string", "pattern": r"\S"},
+                    "expected": {"type": "string", **_NONBLANK},
                     "choices": {"type": "null"},
                     "answer_index": {"type": "null"},
                 },
@@ -79,7 +74,7 @@ class EvalSuite(_ContractModel):
 
     schema_version: Literal["peira.eval-suite.v1"]
     dataset_release: DatasetRelease
-    tasks: list[SuiteTask] = Field(min_length=1)
+    tasks: tuple[SuiteTask, ...] = Field(min_length=1)
     gate_thresholds: GateThresholds
 
     @model_validator(mode="after")
@@ -90,4 +85,19 @@ class EvalSuite(_ContractModel):
 
 def load_eval_suite(path: Path) -> EvalSuite:
     """Load a local JSON manifest without opening the pinned dataset."""
-    return EvalSuite.model_validate_json(path.read_bytes(), strict=True)
+    raw = path.read_text(encoding="utf-8")
+    json.loads(raw, object_pairs_hook=_unique_members, parse_constant=_reject_constant)
+    return EvalSuite.model_validate_json(raw, strict=True)
+
+
+def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    members: dict[str, object] = {}
+    for name, value in pairs:
+        if name in members:
+            raise ValueError(f"duplicate JSON member: {name!r}")
+        members[name] = value
+    return members
+
+
+def _reject_constant(value: str) -> None:
+    raise ValueError(f"invalid JSON numeric constant: {value}")

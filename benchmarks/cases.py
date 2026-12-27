@@ -17,6 +17,7 @@ class TaskKind(str, Enum):
     CLOZE = "cloze"
     PERPLEXITY = "perplexity"
     EXACT_MATCH_MATH = "exact_match_math"
+    CODE_REPAIR = "code_repair"
 
 
 class DatasetCaseError(ValueError):

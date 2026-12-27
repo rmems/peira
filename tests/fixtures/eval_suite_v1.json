@@ -39,6 +39,17 @@
         "choices": ["9", "12", "15"],
         "answer_index": 1
       }
+    },
+    {
+      "scorer_id": "doctest-v1",
+      "case": {
+        "example_id": "toy:repair:001",
+        "dataset": "toy-code",
+        "split": "held-out",
+        "task": "code_repair",
+        "prompt": "Repair the inclusive upper bound in the condition start <= slot <= stop.",
+        "expected": "start <= slot < stop"
+      }
     }
   ],
   "gate_thresholds": {

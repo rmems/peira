@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from benchmarks.cases import TaskKind
@@ -20,10 +21,14 @@ def test_load_toy_suite() -> None:
         ("toy:sum:001", "exact-match-math-v1"),
         ("toy:cloze:001", "cloze-v1"),
         ("toy:classification:001", "classification-v1"),
+        ("toy:repair:001", "doctest-v1"),
     ]
     assert suite.tasks[0].case.task is TaskKind.EXACT_MATCH_MATH
     assert suite.tasks[0].case.target == "17"
     assert suite.tasks[2].case.target == "12"
+    assert suite.tasks[3].case.task is TaskKind.CODE_REPAIR
+    assert suite.tasks[3].case.target == "start <= slot < stop"
+    assert isinstance(suite.tasks, tuple)
     assert suite.gate_thresholds.min_pass_rate == 0.75
     assert suite.gate_thresholds.max_regressions == 0
     assert suite.gate_thresholds.paired_test.alpha == 0.05
@@ -34,6 +39,8 @@ def test_committed_schema_matches_loader() -> None:
     assert schema["$id"] == SCHEMA_ID
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
     assert schema == {"$schema": schema["$schema"], **EvalSuite.model_json_schema()}
+    Draft202012Validator.check_schema(schema)
+    Draft202012Validator(schema).validate(json.loads(_FIXTURE.read_text(encoding="utf-8")))
 
 
 @pytest.mark.parametrize(
@@ -78,15 +85,71 @@ def test_loader_rejects_invalid_suite(tmp_path, path, value, error) -> None:
 )
 def test_required_case_fields_depend_on_task_kind(tmp_path, task_index, missing_field, error) -> None:
     schema = json.loads(_SCHEMA.read_text(encoding="utf-8"))
-    case_schema = schema["$defs"]["SuiteTask"]["properties"]["case"]
     payload = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     case = payload["tasks"][task_index]["case"]
-    assert case_schema["if"]["properties"]["task"]["const"] == "classification"
-    branch = "then" if case["task"] == "classification" else "else"
-    assert missing_field in case_schema[branch]["required"]
     del case[missing_field]
+    assert not Draft202012Validator(schema).is_valid(payload)
     path = tmp_path / "incomplete.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     with pytest.raises(ValidationError, match=error):
+        load_eval_suite(path)
+
+
+@pytest.mark.parametrize(
+    "section,field,value,schema_valid,loader_valid",
+    [
+        ("case", "example_id", "   ", False, False),
+        ("case", "dataset", "   ", False, False),
+        ("case", "split", "   ", False, False),
+        ("case", "prompt", "   ", False, False),
+        ("case", "expected", "\u0085", False, False),
+        ("case", "expected", "\ufeff", True, True),
+        ("classification", "choices", ["12", "\u0085"], False, False),
+        ("classification", "answer_index", 3, True, False),
+        ("classification", "answer_index", 1.0, True, False),
+        ("gate", "max_regressions", 0.0, True, False),
+        ("release", "repository", "https://github.com/example/..", False, False),
+        ("release", "repository", "https://github.com/-/dataset", False, False),
+        ("release", "source_path", "data/../toy.jsonl", False, False),
+        ("release", "source_path", "data/./toy.jsonl", False, False),
+        ("release", "source_path", ".fixtures/toy.jsonl", True, True),
+        ("release", "revision", "a" * 40 + "\n", False, False),
+    ],
+)
+def test_schema_and_loader_constraints(tmp_path, section, field, value, schema_valid, loader_valid):
+    payload = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+    sections = {
+        "case": payload["tasks"][0]["case"],
+        "classification": payload["tasks"][2]["case"],
+        "gate": payload["gate_thresholds"],
+        "release": payload["dataset_release"],
+    }
+    sections[section][field] = value
+    schema = json.loads(_SCHEMA.read_text(encoding="utf-8"))
+    assert Draft202012Validator(schema).is_valid(payload) is schema_valid
+    path = tmp_path / "suite.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    if loader_valid:
+        load_eval_suite(path)
+    else:
+        with pytest.raises(ValidationError):
+            load_eval_suite(path)
+
+
+@pytest.mark.parametrize(
+    "field, replacement, error",
+    [
+        ('"schema_version":', '"schema_version":"peira.eval-suite.v2","schema_version":', "duplicate"),
+        ('"expected": "17"', '"expected": "18", "expected": "17"', "duplicate"),
+        ('"expected": "17"', '"expected": "17", "metadata":{"x":NaN}', "numeric constant"),
+        ('"expected": "17"', '"expected": "17", "metadata":{"x":Infinity}', "numeric constant"),
+        ('"expected": "17"', '"expected": "17", "metadata":{"x":-Infinity}', "numeric constant"),
+    ],
+)
+def test_loader_rejects_ambiguous_json(tmp_path, field, replacement, error):
+    path = tmp_path / "suite.json"
+    payload = _FIXTURE.read_text(encoding="utf-8")
+    path.write_text(payload.replace(field, replacement, 1), encoding="utf-8")
+    with pytest.raises(ValueError, match=error):
         load_eval_suite(path)

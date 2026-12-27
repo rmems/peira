@@ -92,17 +92,19 @@
       "additionalProperties": false,
       "properties": {
         "repository": {
-          "pattern": "^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$",
+          "pattern": "^https://github\\.com/[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?/([A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.\\.[A-Za-z0-9_.-]+)$",
           "title": "Repository",
           "type": "string"
         },
         "revision": {
+          "maxLength": 40,
+          "minLength": 40,
           "pattern": "^[0-9a-f]{40}$",
           "title": "Revision",
           "type": "string"
         },
         "source_path": {
-          "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$",
+          "pattern": "^([A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.\\.[A-Za-z0-9_.-]+)(/([A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\\.\\.[A-Za-z0-9_.-]+))*$",
           "title": "Source Path",
           "type": "string"
         }
@@ -176,7 +178,7 @@
           "else": {
             "properties": {
               "expected": {
-                "pattern": "\\S",
+                "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
                 "type": "string"
               },
               "choices": {
@@ -197,11 +199,28 @@
               }
             }
           },
+          "properties": {
+            "example_id": {
+              "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+            },
+            "dataset": {
+              "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+            },
+            "split": {
+              "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+            },
+            "source": {
+              "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+            },
+            "prompt": {
+              "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+            }
+          },
           "then": {
             "properties": {
               "choices": {
                 "items": {
-                  "pattern": "\\S",
+                  "pattern": "[^\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
                   "type": "string"
                 },
                 "minItems": 2,
@@ -217,7 +236,7 @@
                     "type": "null"
                   },
                   {
-                    "pattern": "^\\s*$"
+                    "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
                   }
                 ]
               }
@@ -241,7 +260,8 @@
         "classification",
         "cloze",
         "perplexity",
-        "exact_match_math"
+        "exact_match_math",
+        "code_repair"
       ],
       "title": "TaskKind",
       "type": "string"

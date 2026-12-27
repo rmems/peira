@@ -26,12 +26,18 @@ Record the scorer version as part of each verdict. A version bump invalidates
 prior results for the affected scorer. Rerun the affected cases under the new
 version before comparing verdicts.
 
-V1 supports inline classification, cloze, perplexity, and exact-match math.
-Classification requires choices and an answer index. The other kinds require
-an expected answer. The loader also checks that the index is within the choices.
+V1 supports inline classification, cloze, perplexity, exact-match math, and
+code repair. Classification requires choices and an answer index within
+those choices. The other kinds require an expected answer. For code repair,
+the prompt describes the defect and the expected field holds a reference
+repair as text. A scorer binding such as `doctest-v1` records intent for
+#69. Registry resolution and execution remain downstream.
 
-The #69 VSET proving run requires a code-repair task representation and scorer
-integration. The current inline task vocabulary has no code-repair kind.
+The loader rejects repeated JSON members and non-JSON numeric constants.
+For `answer_index` and `max_regressions`, use integer tokens such as `0`.
+Draft 2020-12 also treats `0.0` as an integer, while the strict loader
+requires integer token spelling.
+
 Memory evaluation that
 requires ordered episodes, history and evidence references, reset policy or
 episode-level lineage should use a successor contract if those fields must
