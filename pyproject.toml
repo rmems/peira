@@ -23,7 +23,11 @@ plots = ["matplotlib>=3.10,<4"]
 peira = "peira:main"
 
 [dependency-groups]
-dev = ["pytest>=8.0.0", "ruff>=0.14.0,<0.15.0"]
+dev = [
+    "jsonschema>=4.23,<5",
+    "pytest>=8.0.0",
+    "ruff>=0.14.0,<0.15.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "src"]

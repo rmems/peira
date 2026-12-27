@@ -452,6 +452,12 @@ def score_case(
                 observed=None,
             )
         return score_perplexity(case, logprobs)
+    if task is TaskKind.CODE_REPAIR:
+        raise ScorerError(
+            "code-repair scoring requires a registered runner",
+            dataset=case.dataset,
+            example_id=case.example_id,
+        )
     return _unhandled_task(task)
 
 
