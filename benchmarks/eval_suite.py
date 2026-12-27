@@ -1,6 +1,7 @@
 """Offline validation for the peira.eval-suite.v1 manifest."""
 
 import json
+import math
 from pathlib import Path
 from typing import Literal, Self
 
@@ -17,22 +18,30 @@ class _ContractModel(BaseModel):
 
 # Use a shared character class for Python strip() and ECMAScript validators.
 _WHITESPACE = r"\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+_NO_LINE_BREAKS = {"not": {"pattern": '[\\r\\n]'}}
 _NONBLANK = {"pattern": f"[^{_WHITESPACE}]"}
 _OWNER = r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?"
 _SEGMENT = r"([A-Za-z0-9_-][A-Za-z0-9_.-]*|\.[A-Za-z0-9_-][A-Za-z0-9_.-]*|\.\.[A-Za-z0-9_.-]+)"
 
 
 class DatasetRelease(_ContractModel):
-    repository: str = Field(pattern=rf"^https://github\.com/{_OWNER}/{_SEGMENT}$")
+    repository: str = Field(
+        pattern=rf"^https://github\.com/{_OWNER}/{_SEGMENT}$", json_schema_extra=_NO_LINE_BREAKS
+    )
     revision: str = Field(pattern=r"^[0-9a-f]{40}$", min_length=40, max_length=40)
-    source_path: str = Field(pattern=rf"^{_SEGMENT}(/{_SEGMENT})*$")
+    source_path: str = Field(
+        pattern=rf"^{_SEGMENT}(/{_SEGMENT})*$", json_schema_extra=_NO_LINE_BREAKS
+    )
 
 
 class SuiteTask(_ContractModel):
-    scorer_id: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*-v[1-9][0-9]*$")
+    scorer_id: str = Field(
+        pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*-v[1-9][0-9]*$",
+        json_schema_extra=_NO_LINE_BREAKS,
+    )
     case: DatasetCase = Field(
         json_schema_extra={
-            "properties": dict.fromkeys(("example_id", "dataset", "split", "source", "prompt"), _NONBLANK),
+            "properties": dict.fromkeys(("example_id", "dataset", "split", "prompt"), _NONBLANK),
             "if": {"properties": {"task": {"const": "classification"}}},
             "then": {
                 "required": ["choices", "answer_index"],
@@ -86,7 +95,15 @@ class EvalSuite(_ContractModel):
 def load_eval_suite(path: Path) -> EvalSuite:
     """Load a local JSON manifest without opening the pinned dataset."""
     raw = path.read_text(encoding="utf-8")
-    json.loads(raw, object_pairs_hook=_unique_members, parse_constant=_reject_constant)
+    try:
+        json.loads(
+            raw,
+            object_pairs_hook=_unique_members,
+            parse_constant=_reject_constant,
+            parse_float=_finite_float,
+        )
+    except RecursionError as exc:
+        raise ValueError("manifest JSON is too deeply nested") from exc
     return EvalSuite.model_validate_json(raw, strict=True)
 
 
@@ -101,3 +118,10 @@ def _unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def _reject_constant(value: str) -> None:
     raise ValueError(f"invalid JSON numeric constant: {value}")
+
+
+def _finite_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"JSON number is outside the finite float range: {value}")
+    return number

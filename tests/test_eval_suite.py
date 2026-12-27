@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ from pydantic import ValidationError
 
 from benchmarks.cases import TaskKind
 from benchmarks.eval_suite import EvalSuite, SCHEMA_ID, load_eval_suite
+from benchmarks.scorers import ScorerError, score_case
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "eval_suite_v1.json"
 _SCHEMA = Path(__file__).resolve().parents[1] / "schemas" / "eval-suite.v1.json"
@@ -29,6 +31,8 @@ def test_load_toy_suite() -> None:
     assert suite.tasks[3].case.task is TaskKind.CODE_REPAIR
     assert suite.tasks[3].case.target == "start <= slot < stop"
     assert isinstance(suite.tasks, tuple)
+    with pytest.raises(ScorerError, match="code-repair scoring requires a registered runner"):
+        score_case(suite.tasks[3].case)
     assert suite.gate_thresholds.min_pass_rate == 0.75
     assert suite.gate_thresholds.max_regressions == 0
     assert suite.gate_thresholds.paired_test.alpha == 0.05
@@ -103,6 +107,10 @@ def test_required_case_fields_depend_on_task_kind(tmp_path, task_index, missing_
         ("case", "dataset", "   ", False, False),
         ("case", "split", "   ", False, False),
         ("case", "prompt", "   ", False, False),
+        ("case", "source", "   ", True, True),
+        ("task", "scorer_id", "cloze-v1\n", False, False),
+        ("release", "repository", "https://github.com/example/toy\n", False, False),
+        ("release", "source_path", "fixtures/toy.jsonl\n", False, False),
         ("case", "expected", "\u0085", False, False),
         ("case", "expected", "\ufeff", True, True),
         ("classification", "choices", ["12", "\u0085"], False, False),
@@ -120,6 +128,7 @@ def test_required_case_fields_depend_on_task_kind(tmp_path, task_index, missing_
 def test_schema_and_loader_constraints(tmp_path, section, field, value, schema_valid, loader_valid):
     payload = json.loads(_FIXTURE.read_text(encoding="utf-8"))
     sections = {
+        "task": payload["tasks"][0],
         "case": payload["tasks"][0]["case"],
         "classification": payload["tasks"][2]["case"],
         "gate": payload["gate_thresholds"],
@@ -145,6 +154,7 @@ def test_schema_and_loader_constraints(tmp_path, section, field, value, schema_v
         ('"expected": "17"', '"expected": "17", "metadata":{"x":NaN}', "numeric constant"),
         ('"expected": "17"', '"expected": "17", "metadata":{"x":Infinity}', "numeric constant"),
         ('"expected": "17"', '"expected": "17", "metadata":{"x":-Infinity}', "numeric constant"),
+        ('"expected": "17"', '"expected": "17", "metadata":{"x":1e400}', "finite float range"),
     ],
 )
 def test_loader_rejects_ambiguous_json(tmp_path, field, replacement, error):
@@ -152,4 +162,12 @@ def test_loader_rejects_ambiguous_json(tmp_path, field, replacement, error):
     payload = _FIXTURE.read_text(encoding="utf-8")
     path.write_text(payload.replace(field, replacement, 1), encoding="utf-8")
     with pytest.raises(ValueError, match=error):
+        load_eval_suite(path)
+
+
+def test_excessive_json_nesting_fails_as_invalid_manifest(tmp_path):
+    path = tmp_path / "deep.json"
+    depth = sys.getrecursionlimit() + 10
+    path.write_text("[" * depth + "0" + "]" * depth, encoding="utf-8")
+    with pytest.raises(ValueError):
         load_eval_suite(path)
