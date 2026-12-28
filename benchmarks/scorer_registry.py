@@ -36,22 +36,31 @@ def resolve_scorer(scorer_id: str):
         raise ValueError(f"unknown scorer ID: {scorer_id!r}") from exc
 
 
-def score_euthymia_run(
-    tasks: Iterable[tuple[str, EuthymiaTask, Mapping | None]], *, min_pass_rate: float
-) -> dict:
-    """Score every task and apply the §3 gate independently of the pass rate."""
-    if not 0 <= min_pass_rate <= 1:
-        raise ValueError("min_pass_rate must be in [0, 1]")
+def _score_euthymia_tasks(
+    tasks: Iterable[tuple[str, EuthymiaTask, Mapping | None]],
+) -> list[dict]:
     results = []
     task_ids = set()
     for scorer_id, task, evidence in tasks:
         scorer = resolve_scorer(scorer_id)
         if scorer not in (score_rubric, score_critical_failure):
             raise ValueError(f"{scorer_id!r} is not an Euthymia scorer")
-        if task.task_id in task_ids:
-            raise ValueError(f"duplicate Euthymia task ID: {task.task_id!r}")
-        task_ids.add(task.task_id)
-        results.append(scorer(task, evidence))
+        result = scorer(task, evidence)
+        task_id = result["task_id"]
+        if task_id in task_ids:
+            raise ValueError(f"duplicate Euthymia task ID: {task_id!r}")
+        task_ids.add(task_id)
+        results.append(result)
+    return results
+
+
+def score_euthymia_run(
+    tasks: Iterable[tuple[str, EuthymiaTask, Mapping | None]], *, min_pass_rate: float
+) -> dict:
+    """Score every task and apply the §3 gate independently of the pass rate."""
+    if not 0 <= min_pass_rate <= 1:
+        raise ValueError("min_pass_rate must be in [0, 1]")
+    results = _score_euthymia_tasks(tasks)
     if not results:
         raise ValueError("an Euthymia run requires at least one task")
 

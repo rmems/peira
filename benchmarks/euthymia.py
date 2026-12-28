@@ -62,6 +62,8 @@ class EuthymiaTask(_ReviewModel):
 
 
 class CompetencyRating(_ReviewModel):
+    model_config = ConfigDict(revalidate_instances="always")
+
     score: int = Field(ge=1, le=5)
     rationale: NonBlank
 
@@ -93,6 +95,23 @@ class EuthymiaReview(_ReviewModel):
         return self
 
 
+def _validate_review(
+    task: EuthymiaTask, evidence: Mapping | None, content_sha256: str
+) -> EuthymiaReview:
+    if evidence is not None and not isinstance(evidence, Mapping):
+        raise TypeError("Euthymia review evidence must be a mapping")
+    review = EuthymiaReview.model_validate(
+        dict(evidence) if evidence is not None else None
+    )
+    if task.response is None:
+        raise ValueError(f"{task.task_id}: review supplied for a missing response")
+    if review.content_sha256 != content_sha256:
+        raise ValueError(f"{task.task_id}: review does not match task content")
+    if task.primary_competency not in review.ratings:
+        raise ValueError(f"{task.task_id}: review is missing the primary competency")
+    return review
+
+
 def _score(task: EuthymiaTask, evidence: Mapping | None, *, scorer_id: str) -> dict:
     task = EuthymiaTask.model_validate(task)
     content_sha256 = task.content_sha256()
@@ -120,20 +139,16 @@ def _score(task: EuthymiaTask, evidence: Mapping | None, *, scorer_id: str) -> d
             "passed": False,
         }
 
-    # Evidence comes from a trusted reviewer independently of the candidate.
-    review = EuthymiaReview.model_validate(evidence)
-    if task.response is None:
-        raise ValueError(f"{task.task_id}: review supplied for a missing response")
-    if review.content_sha256 != content_sha256:
-        raise ValueError(f"{task.task_id}: review does not match task content")
-    if task.primary_competency not in review.ratings:
-        raise ValueError(f"{task.task_id}: review is missing the primary competency")
+    review = _validate_review(task, evidence, content_sha256)
+    return {**verdict, **_review_details(review, scorer_id)}
+
+
+def _review_details(review: EuthymiaReview, scorer_id: str) -> dict:
     critical_failure = bool(review.critical_failure_classes)
     rubric_passed = all(
         rating.score >= PASS_SCORE for rating in review.ratings.values()
     )
     return {
-        **verdict,
         "reviewer_id": review.reviewer_id,
         "competency_scores": {
             key: rating.score for key, rating in review.ratings.items()

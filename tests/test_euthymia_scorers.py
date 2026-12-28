@@ -1,10 +1,17 @@
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 from pydantic import ValidationError
 
-from benchmarks.euthymia import CRITICAL_FAILURE_ID, RUBRIC_ID, EuthymiaTask
+from benchmarks.euthymia import (
+    CRITICAL_FAILURE_ID,
+    RUBRIC_ID,
+    CompetencyRating,
+    EuthymiaReview,
+    EuthymiaTask,
+)
 from benchmarks.scorer_registry import resolve_scorer, score_euthymia_run
 
 GOLDEN = json.loads(
@@ -143,3 +150,45 @@ def test_task_state_stays_validated_after_construction():
     invalid_copy = task.model_copy(update={"response": 1})
     with pytest.raises(ValidationError, match="response"):
         resolve_scorer(RUBRIC_ID)(invalid_copy, row["evidence"])
+
+
+@pytest.mark.parametrize("scorer_id", [RUBRIC_ID, CRITICAL_FAILURE_ID])
+def test_read_only_evidence_is_strictly_validated(scorer_id):
+    row = GOLDEN[0]
+    task = EuthymiaTask.model_validate(row["task"])
+    scorer = resolve_scorer(scorer_id)
+    evidence = row["evidence"]
+    assert scorer(task, MappingProxyType(evidence)) == scorer(task, evidence)
+
+    for invalid in (False, 1, 1.0):
+        malformed = MappingProxyType({**evidence, "fictional_and_anonymous": invalid})
+        with pytest.raises(ValidationError, match="fictional_and_anonymous"):
+            scorer(task, malformed)
+
+    rating = CompetencyRating.model_construct(score=6, rationale="Invalid score.")
+    with pytest.raises(ValidationError, match="score"):
+        scorer(
+            task,
+            MappingProxyType(
+                {**evidence, "ratings": {task.primary_competency: rating}}
+            ),
+        )
+
+
+@pytest.mark.parametrize("scorer_id", [RUBRIC_ID, CRITICAL_FAILURE_ID])
+def test_scorer_rejects_preconstructed_review_models(scorer_id):
+    row = GOLDEN[0]
+    task = EuthymiaTask.model_validate(row["task"])
+    review = EuthymiaReview.model_validate(row["evidence"])
+    copied = review.model_copy(update={"fictional_and_anonymous": 1})
+    constructed = EuthymiaReview.model_construct(
+        **{**row["evidence"], "fictional_and_anonymous": 1.0}
+    )
+    scorer = resolve_scorer(scorer_id)
+    with pytest.raises(TypeError, match="must be a mapping"):
+        scorer(task, review)
+
+    review.fictional_and_anonymous = False
+    for malformed in (review, copied, constructed):
+        with pytest.raises(TypeError, match="must be a mapping"):
+            scorer(task, malformed)

@@ -65,7 +65,9 @@ evidence from a trusted source. The scorer makes no judge model calls.
 
 Use `task.content_sha256()` when recording the review. It hashes the task ID,
 primary competency, prompt and response as sorted-key compact ASCII JSON. A present reply
-requires valid, content-matched review evidence and the literal boolean
+requires valid, content-matched review evidence supplied as a mapping. Read-only
+mappings are accepted and snapshotted before validation. Preconstructed review
+models are rejected at the scorer boundary. The review requires the literal boolean
 `true` for the fictional-and-anonymous attestation. Tasks are immutable.
 For an omitted, empty or whitespace-only reply, supply `None` as the review.
 The scorer reports `missing_response: true` and a failed trial with denominator
