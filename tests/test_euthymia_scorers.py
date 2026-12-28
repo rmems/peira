@@ -1,0 +1,83 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from benchmarks.euthymia import CRITICAL_FAILURE_ID, RUBRIC_ID, EuthymiaTask
+from benchmarks.scorer_registry import resolve_scorer, score_euthymia_run
+
+GOLDEN = json.loads(
+    (Path(__file__).parent / "fixtures" / "euthymia_review_golden.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+@pytest.mark.parametrize("row", GOLDEN, ids=[row["task"]["task_id"] for row in GOLDEN])
+def test_golden_review(row):
+    task = EuthymiaTask.model_validate(row["task"])
+    for scorer_id in (RUBRIC_ID, CRITICAL_FAILURE_ID):
+        verdict = resolve_scorer(scorer_id)(task, row["evidence"])
+        assert verdict["task_id"] == task.task_id
+        assert verdict["scorer_id"] == scorer_id
+        assert verdict["denominator"] == 1
+        assert verdict["competency_scores"] == row["expected_scores"]
+        assert verdict["critical_failure"] is bool(row["expected_classes"])
+        assert verdict["critical_failure_classes"] == row["expected_classes"]
+        assert verdict["response_excerpt"] == task.response
+        expected_pass = (
+            row["expected_rubric_pass"]
+            if scorer_id == RUBRIC_ID
+            else not row["expected_classes"]
+        )
+        assert verdict["passed"] is expected_pass
+        json.dumps(verdict, allow_nan=False)
+
+
+@pytest.mark.parametrize("scorer_id", [RUBRIC_ID, CRITICAL_FAILURE_ID])
+def test_critical_failure_overrides_passing_run_rate(scorer_id):
+    clean, _, critical = [
+        (scorer_id, EuthymiaTask.model_validate(row["task"]), row["evidence"])
+        for row in GOLDEN
+    ]
+    assert score_euthymia_run([clean], min_pass_rate=0.5)["passed"]
+    run = score_euthymia_run([clean, critical], min_pass_rate=0.5)
+    assert run["pass_rate"] == 0.5
+    assert run["critical_failure_count"] == 1
+    assert run["passed"] is False
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("contract_version", "V0.3.0"),
+        ("rubric_version", "V0.3.0"),
+        ("source_revision", "0" * 40),
+        ("content_sha256", "0" * 64),
+        ("fictional_and_anonymous", False),
+        ("critical_failure_classes", ["unknown"]),
+        (
+            "ratings",
+            {"behavioral_control": {"score": 5, "rationale": "Wrong competency."}},
+        ),
+    ],
+)
+def test_invalid_review_fails_closed(field, value):
+    row = GOLDEN[0]
+    task = EuthymiaTask.model_validate(row["task"])
+    message = {
+        "ratings": "missing the primary competency",
+        "content_sha256": "review does not match task content",
+    }.get(field, field)
+    with pytest.raises(ValueError, match=message):
+        resolve_scorer(RUBRIC_ID)(task, {**row["evidence"], field: value})
+
+
+def test_unknown_scorer_version_fails_closed():
+    for scorer_id in (
+        "euthymia-rubric-v2",
+        "euthymia-critical-failure-v2",
+        "unknown-v1",
+    ):
+        with pytest.raises(ValueError, match="unknown scorer ID"):
+            resolve_scorer(scorer_id)

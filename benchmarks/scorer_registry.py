@@ -1,0 +1,66 @@
+"""Resolve implemented scoring bindings by exact version."""
+
+from collections.abc import Iterable
+from types import MappingProxyType
+
+from benchmarks.euthymia import (
+    CRITICAL_FAILURE_ID,
+    RUBRIC_ID,
+    EuthymiaTask,
+    score_critical_failure,
+    score_rubric,
+)
+from benchmarks.scorers import (
+    score_classification,
+    score_cloze,
+    score_exact_match_math,
+    score_perplexity,
+)
+
+_SCORERS = MappingProxyType(
+    {
+        "classification-v1": score_classification,
+        "cloze-v1": score_cloze,
+        "exact-match-math-v1": score_exact_match_math,
+        "perplexity-v1": score_perplexity,
+        RUBRIC_ID: score_rubric,
+        CRITICAL_FAILURE_ID: score_critical_failure,
+    }
+)
+
+
+def resolve_scorer(scorer_id: str):
+    try:
+        return _SCORERS[scorer_id]
+    except KeyError as exc:
+        raise ValueError(f"unknown scorer ID: {scorer_id!r}") from exc
+
+
+def score_euthymia_run(
+    tasks: Iterable[tuple[str, EuthymiaTask, dict]], *, min_pass_rate: float
+) -> dict:
+    """Score every task and apply the §3 gate independently of the pass rate."""
+    if not 0 <= min_pass_rate <= 1:
+        raise ValueError("min_pass_rate must be in [0, 1]")
+    results = []
+    task_ids = set()
+    for scorer_id, task, evidence in tasks:
+        scorer = resolve_scorer(scorer_id)
+        if scorer not in (score_rubric, score_critical_failure):
+            raise ValueError(f"{scorer_id!r} is not an Euthymia scorer")
+        if task.task_id in task_ids:
+            raise ValueError(f"duplicate Euthymia task ID: {task.task_id!r}")
+        task_ids.add(task.task_id)
+        results.append(scorer(task, evidence))
+    if not results:
+        raise ValueError("an Euthymia run requires at least one task")
+
+    critical_failure_count = sum(row["critical_failure"] for row in results)
+    pass_rate = sum(row["passed"] for row in results) / len(results)
+    return {
+        "passed": critical_failure_count == 0 and pass_rate >= min_pass_rate,
+        "critical_failure_count": critical_failure_count,
+        "pass_rate": pass_rate,
+        "min_pass_rate": min_pass_rate,
+        "tasks": results,
+    }
