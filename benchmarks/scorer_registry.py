@@ -1,6 +1,6 @@
 """Resolve implemented scoring bindings by exact version."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 
 from benchmarks.euthymia import (
@@ -37,7 +37,7 @@ def resolve_scorer(scorer_id: str):
 
 
 def score_euthymia_run(
-    tasks: Iterable[tuple[str, EuthymiaTask, dict]], *, min_pass_rate: float
+    tasks: Iterable[tuple[str, EuthymiaTask, Mapping | None]], *, min_pass_rate: float
 ) -> dict:
     """Score every task and apply the §3 gate independently of the pass rate."""
     if not 0 <= min_pass_rate <= 1:
@@ -55,7 +55,7 @@ def score_euthymia_run(
     if not results:
         raise ValueError("an Euthymia run requires at least one task")
 
-    critical_failure_count = sum(row["critical_failure"] for row in results)
+    critical_failure_count = sum(row["critical_failure"] is True for row in results)
     pass_rate = sum(row["passed"] for row in results) / len(results)
     return {
         "passed": critical_failure_count == 0 and pass_rate >= min_pass_rate,

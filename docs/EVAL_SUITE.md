@@ -64,8 +64,13 @@ screen. Candidate output is only the response; the caller supplies review
 evidence from a trusted source. The scorer makes no judge model calls.
 
 Use `task.content_sha256()` when recording the review. It hashes the task ID,
-primary competency, prompt and response as sorted-key compact ASCII JSON. A
-missing, stale or invalid review raises an evaluation error. The verdict
+primary competency, prompt and response as sorted-key compact ASCII JSON. A present reply
+requires valid, content-matched review evidence and the literal boolean
+`true` for the fictional-and-anonymous attestation. Tasks are immutable.
+For an omitted, empty or whitespace-only reply, supply `None` as the review.
+The scorer reports `missing_response: true` and a failed trial with denominator
+1, empty competency scores and an unevaluated (§3) flag of `null`. Supplied
+review evidence for a missing reply raises an evaluation error. The verdict
 includes competency scores, §3 classes, rationales and response text for
 fictionalized reporting.
 

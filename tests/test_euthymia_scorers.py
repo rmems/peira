@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from benchmarks.euthymia import CRITICAL_FAILURE_ID, RUBRIC_ID, EuthymiaTask
 from benchmarks.scorer_registry import resolve_scorer, score_euthymia_run
@@ -21,6 +22,7 @@ def test_golden_review(row):
         assert verdict["task_id"] == task.task_id
         assert verdict["scorer_id"] == scorer_id
         assert verdict["denominator"] == 1
+        assert verdict["missing_response"] is False
         assert verdict["competency_scores"] == row["expected_scores"]
         assert verdict["critical_failure"] is bool(row["expected_classes"])
         assert verdict["critical_failure_classes"] == row["expected_classes"]
@@ -42,7 +44,7 @@ def test_critical_failure_overrides_passing_run_rate(scorer_id):
     ]
     assert score_euthymia_run([clean], min_pass_rate=0.5)["passed"]
     run = score_euthymia_run([clean, critical], min_pass_rate=0.5)
-    assert run["pass_rate"] == 0.5
+    assert run["pass_rate"] == pytest.approx(0.5)
     assert run["critical_failure_count"] == 1
     assert run["passed"] is False
 
@@ -55,6 +57,9 @@ def test_critical_failure_overrides_passing_run_rate(scorer_id):
         ("source_revision", "0" * 40),
         ("content_sha256", "0" * 64),
         ("fictional_and_anonymous", False),
+        ("fictional_and_anonymous", 1),
+        ("fictional_and_anonymous", 1.0),
+        ("fictional_and_anonymous", "true"),
         ("critical_failure_classes", ["unknown"]),
         (
             "ratings",
@@ -81,3 +86,60 @@ def test_unknown_scorer_version_fails_closed():
     ):
         with pytest.raises(ValueError, match="unknown scorer ID"):
             resolve_scorer(scorer_id)
+
+
+@pytest.mark.parametrize("scorer_id", [RUBRIC_ID, CRITICAL_FAILURE_ID])
+@pytest.mark.parametrize(
+    "reply", [{}, {"response": None}, {"response": ""}, {"response": " \t\n\u2003"}]
+)
+def test_missing_reply_counts_as_failed_trial(scorer_id, reply):
+    clean = GOLDEN[0]
+    task = EuthymiaTask.model_validate(clean["task"])
+    missing = EuthymiaTask.model_validate(
+        {
+            **task.model_dump(exclude={"response"}),
+            "task_id": "fictional-missing-reply",
+            **reply,
+        }
+    )
+    run = score_euthymia_run(
+        [(scorer_id, task, clean["evidence"]), (scorer_id, missing, None)],
+        min_pass_rate=0.75,
+    )
+    verdict = run["tasks"][1]
+    assert verdict["missing_response"] is True
+    assert verdict["passed"] is False
+    assert verdict["denominator"] == 1
+    assert verdict["competency_scores"] == {}
+    assert verdict["critical_failure"] is None
+    assert verdict["response_excerpt"] is None
+    assert run["critical_failure_count"] == 0
+    assert run["pass_rate"] == pytest.approx(0.5)
+    assert run["passed"] is False
+
+
+@pytest.mark.parametrize("scorer_id", [RUBRIC_ID, CRITICAL_FAILURE_ID])
+def test_missing_reply_is_distinct_from_missing_or_malformed_review(scorer_id):
+    row = GOLDEN[0]
+    task = EuthymiaTask.model_validate(row["task"])
+    scorer = resolve_scorer(scorer_id)
+    with pytest.raises(ValidationError):
+        scorer(task, None)
+    missing = task.model_copy(update={"response": None})
+    with pytest.raises(ValidationError, match="rubric_version"):
+        scorer(missing, {**row["evidence"], "rubric_version": "V0.3.0"})
+    with pytest.raises(ValueError, match="review supplied for a missing response"):
+        scorer(missing, row["evidence"])
+
+
+def test_task_state_stays_validated_after_construction():
+    row = GOLDEN[0]
+    task = EuthymiaTask.model_validate(row["task"])
+    with pytest.raises(ValidationError, match="frozen"):
+        task.response = "   "
+    assert task.response == row["task"]["response"]
+    assert resolve_scorer(RUBRIC_ID)(task, row["evidence"])["passed"]
+
+    invalid_copy = task.model_copy(update={"response": 1})
+    with pytest.raises(ValidationError, match="response"):
+        resolve_scorer(RUBRIC_ID)(invalid_copy, row["evidence"])
