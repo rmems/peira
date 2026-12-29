@@ -5,6 +5,8 @@ import argparse
 import sys
 from itertools import combinations
 from pathlib import Path
+from shutil import copy2
+from tempfile import TemporaryDirectory
 
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
@@ -87,6 +89,33 @@ def _require_distinct_paths(*paths: Path) -> None:
             raise ValueError("report files must be distinct")
 
 
+def _write_pair(report: dict, json_path: Path, markdown_path: Path) -> None:
+    for path in (json_path, markdown_path):
+        if path.exists() and not path.is_file():
+            raise ValueError("report destination must be a file")
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=json_path.parent) as staging:
+        staged_json = Path(staging) / json_path.name
+        staged_markdown = Path(staging) / markdown_path.name
+        write_json(staged_json, report)
+        staged_markdown.write_text(_markdown(report), encoding="utf-8", newline="\n")
+
+        # The two replacements are separate operations. Keep the old JSON
+        # until the matching Markdown is in place.
+        previous = Path(staging) / "previous.json"
+        if json_path.exists():
+            copy2(json_path, previous)
+        staged_json.replace(json_path)
+        try:
+            staged_markdown.replace(markdown_path)
+        except OSError:
+            if previous.exists():
+                previous.replace(json_path)
+            else:
+                json_path.unlink(missing_ok=True)
+            raise
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path)
@@ -97,9 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         markdown_path = args.output_dir / "euthymia-comparison.md"
         _require_distinct_paths(args.input, json_path, markdown_path)
         report = load_comparison(args.input)
-        markdown = _markdown(report)
-        write_json(json_path, report)
-        markdown_path.write_text(markdown, encoding="utf-8", newline="\n")
+        _write_pair(report, json_path, markdown_path)
     except (ValueError, OSError):
         print("Cannot validate or write Euthymia comparison.", file=sys.stderr)
         return 1

@@ -265,6 +265,34 @@ def test_archive_cannot_be_overwritten_by_report(tmp_path):
     assert source.read_bytes() == ARCHIVE.read_bytes()
 
 
+def test_invalid_markdown_destination_preserves_existing_json(tmp_path):
+    report = tmp_path / "euthymia-comparison.json"
+    report.write_bytes(b"previous JSON")
+    (tmp_path / "euthymia-comparison.md").mkdir()
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert report.read_bytes() == b"previous JSON"
+
+
+@pytest.mark.parametrize("failure", ["stage", "replace"])
+def test_markdown_failure_preserves_previous_reports(tmp_path, monkeypatch, failure):
+    report = tmp_path / "euthymia-comparison.json"
+    markdown = tmp_path / "euthymia-comparison.md"
+    report.write_bytes(b"previous JSON")
+    markdown.write_bytes(b"previous Markdown")
+    method = "write_text" if failure == "stage" else "replace"
+    original = getattr(Path, method)
+
+    def fail_markdown(path, *args, **kwargs):
+        if path.name == markdown.name:
+            raise OSError("simulated Markdown failure")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, method, fail_markdown)
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert report.read_bytes() == b"previous JSON"
+    assert markdown.read_bytes() == b"previous Markdown"
+
+
 @pytest.mark.parametrize("alias", ["input", "json"])
 def test_report_rejects_hard_link_aliases_before_writing(tmp_path, alias):
     source = tmp_path / "archive.json"

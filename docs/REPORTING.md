@@ -149,6 +149,12 @@ archives, preserving uncertainty/failures/hashes and deterministic PNG regenerat
 
 ## Archived Euthymia comparisons (RM-2666)
 
+`benchmarks.euthymia_report.load_comparison` prepares the benchmark-specific
+summary from archived task verdicts. It computes descriptive means, counts,
+and matched changes within a single frozen suite. The CLI formats that
+prepared summary as JSON and Markdown. The separate `plot_reports.py`
+renderer continues to consume precomputed metrics only.
+
 From the checkout root, render the fictional [scored archive](../tests/fixtures/euthymia_arms.json)
 with the core environment. The command writes `euthymia-comparison.json`
 and `euthymia-comparison.md` under the requested output directory.
