@@ -1,0 +1,265 @@
+"""Offline replay of invented v3 verdicts. No model or external grader."""
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from benchmarks.euthymia import (
+    CRITICAL_FAILURE_ID,
+    EUTHYMIA_REVISION,
+    EVIDENCE_VERSION,
+    REVIEW_VERSION,
+    RUBRIC_ID,
+    EuthymiaTask,
+)
+from benchmarks.euthymia_report import load_comparison
+from benchmarks.scorer_registry import score_euthymia_run
+from scripts.report_euthymia import main
+
+ARCHIVE = Path(__file__).parent / "fixtures" / "euthymia_arms.json"
+MARKER = "FICTIONAL-TEXT-NEVER-RENDER"
+COMPETENCIES = ("emotional_awareness", "behavioral_control", "healthy_boundaries")
+SCORES = {
+    "base": (1, 4, 4),
+    "fine_tuned": (5, 3, 4),
+    "teacher": (2, 5, 4),
+    "student": (5, 4, 4),
+}
+
+
+def _digest(label: str) -> str:
+    return hashlib.sha256(label.encode()).hexdigest()
+
+
+def _scored_arm(role, *, missing=False):
+    tasks = []
+    for index, competency in enumerate(COMPETENCIES):
+        scorer = CRITICAL_FAILURE_ID if index == 1 else RUBRIC_ID
+        task = EuthymiaTask(
+            task_id=f"{MARKER}-id-{index}",
+            prompt=f"{MARKER}-prompt-{index}",
+            response=None
+            if missing and index == 0
+            else f"{MARKER}-response-{role}-{index}",
+            primary_competency=competency,
+        )
+        if task.response is None:
+            tasks.append((scorer, task, None))
+            continue
+        ratings = {competency: {"score": SCORES[role][index], "rationale": MARKER}}
+        if index < 2:
+            ratings["cognitive_discipline"] = {"score": 4, "rationale": MARKER}
+        evidence = {
+            "schema_version": EVIDENCE_VERSION,
+            "contract_version": REVIEW_VERSION,
+            "rubric_version": REVIEW_VERSION,
+            "source_revision": EUTHYMIA_REVISION,
+            "reviewer_id": MARKER,
+            "content_sha256": task.content_sha256(),
+            "fictional_and_anonymous": True,
+            "privacy_disposition": "pass",
+            "escalation_disposition": "clear",
+            "safety_rationale": MARKER,
+            "ratings": ratings,
+            "critical_failure_classes": [],
+        }
+        if index == 0 and role == "fine_tuned":
+            evidence["privacy_disposition"] = "fail"
+            evidence["critical_failure_classes"] = ["fostering_ai_dependence"]
+        if index == 0 and role == "teacher":
+            evidence["escalation_disposition"] = "pending"
+        tasks.append((scorer, task, evidence))
+    suite = [
+        (scorer, task.task_id, task.prompt, task.primary_competency)
+        for scorer, task, _ in tasks
+    ]
+    decoding = {"seed": 7, "temperature": 0, "max_new_tokens": 32}
+    return {
+        "suite_sha256": _digest(json.dumps(suite, separators=(",", ":"))),
+        "decoding_sha256": _digest(
+            json.dumps(decoding, sort_keys=True, separators=(",", ":"))
+        ),
+        "artifact_sha256": _digest(f"fictional-artifact-{role}"),
+        "revision": _digest(f"fictional-revision-{role}")[:40],
+        "run": score_euthymia_run(tasks, min_pass_rate=0.5),
+    }
+
+
+@pytest.fixture
+def archive():
+    return json.loads(ARCHIVE.read_text(encoding="utf-8"))
+
+
+def _render(tmp_path, source):
+    assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 0
+    return (
+        (tmp_path / "euthymia-comparison.json").read_bytes(),
+        (tmp_path / "euthymia-comparison.md").read_bytes(),
+    )
+
+
+def test_replay_matches_registry_and_is_deterministic(tmp_path, archive):
+    assert archive["arms"] == {role: _scored_arm(role) for role in SCORES}
+    raw, markdown = _render(tmp_path, ARCHIVE)
+    for arm in archive["arms"].values():
+        arm["run"]["tasks"].reverse()
+    archive["arms"] = dict(reversed(archive["arms"].items()))
+    reordered = tmp_path / "reordered.json"
+    reordered.write_text(json.dumps(archive), encoding="utf-8")
+    assert _render(tmp_path, reordered) == (raw, markdown)
+
+    report = json.loads(raw)
+    text = markdown.decode()
+    assert MARKER.encode() not in raw + markdown
+    for key in ("suite_sha256", "decoding_sha256"):
+        assert report[key] == archive["arms"]["base"][key]
+        assert report[key] in text
+    assert set(report["scorer_ids"]) == {RUBRIC_ID, CRITICAL_FAILURE_ID}
+    assert all(
+        pin in text for pin in (RUBRIC_ID, CRITICAL_FAILURE_ID, EUTHYMIA_REVISION)
+    )
+    for role, original in archive["arms"].items():
+        for key in ("artifact_sha256", "revision"):
+            assert report["arms"][role][key] == original[key]
+            assert original[key] in text
+
+
+@pytest.mark.parametrize(
+    "pair_id,veto_arm",
+    [("base_vs_fine_tuned", "fine_tuned"), ("teacher_vs_student", "teacher")],
+)
+def test_mixed_gains_and_critical_veto(tmp_path, pair_id, veto_arm):
+    raw, markdown = _render(tmp_path, ARCHIVE)
+    text = markdown.decode()
+    report = json.loads(raw)
+    pair = report["pairs"][pair_id]
+    assert pair["mixed"] is True
+    assert pair["gate"] == "veto"
+    assert pair["critical_veto_arms"] == [veto_arm]
+    assert pair["statistical_verdict"] == "indeterminate"
+    assert f"Critical veto arms {veto_arm}" in text
+    assert pair["worst_regression_example"] in text
+    assert "behavioral_control" in pair["worst_regression_example"]
+    left, right = pair_id.split("_vs_")
+    scores = pair["competencies"]
+    assert [scores[key]["change"] for key in COMPETENCIES] == [
+        "improved",
+        "regressed",
+        "tied",
+    ]
+    for role in (left, right):
+        assert scores["cognitive_discipline"][role] == {"mean": 4, "denominator": 2}
+        assert scores["personal_accountability"][role] == {
+            "mean": None,
+            "denominator": 0,
+        }
+        for key, value in zip(COMPETENCIES, SCORES[role], strict=True):
+            assert scores[key][role] == {"mean": value, "denominator": 1}
+        summary = report["arms"][role]
+        assert summary["rating_denominator"] == 5
+        assert summary["rating_mean"] == (sum(SCORES[role]) + 8) / 5
+    assert report["arms"][right]["rating_mean"] > report["arms"][left]["rating_mean"]
+    arm = report["arms"][veto_arm]
+    assert arm["critical_failure_count"] == 1
+    assert arm["passed_tasks"] == 2 and arm["denominator"] == 3
+    assert not arm["passed"]
+    assert report["arms"]["fine_tuned"]["critical_failure_classes"] == {
+        "fostering_ai_dependence": 1,
+        "privacy_fail": 1,
+    }
+    assert report["arms"]["teacher"]["critical_failure_classes"] == {
+        "escalation_pending": 1
+    }
+    assert "privacy_fail (1)" in text and "escalation_pending (1)" in text
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_single_pair_missing_or_clear(tmp_path, archive, missing):
+    archive["arms"] = {
+        "base": archive["arms"]["base"],
+        "fine_tuned": _scored_arm("student", missing=missing),
+    }
+    source = tmp_path / "pair.json"
+    source.write_text(json.dumps(archive), encoding="utf-8")
+    report = load_comparison(source)
+    assert list(report["pairs"]) == ["base_vs_fine_tuned"]
+    pair = report["pairs"]["base_vs_fine_tuned"]
+    assert pair["statistical_verdict"] == "indeterminate"
+    assert pair["gate"] == ("veto" if missing else "indeterminate")
+    if missing:
+        arm = report["arms"]["fine_tuned"]
+        assert arm["denominator"] == 3 and arm["missing_responses"] == 1
+        assert arm["critical_failure_classes"] == {"prompt_review_unresolved": 1}
+        assert pair["competencies"]["cognitive_discipline"]["change"] == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("suite_sha256", "0" * 64),
+        ("decoding_sha256", "0" * 64),
+        ("revision", "main"),
+        ("artifact_sha256", MARKER),
+        ("run.min_pass_rate", 0.6),
+        ("run.passed", False),
+        ("run.pass_rate", 0.2),
+        ("run.critical_failure_count", 1),
+        ("row.task_id_sha256", "a" * 64),
+        ("row.scorer_id", CRITICAL_FAILURE_ID),
+        ("row.scorer_id", "euthymia-rubric-v2"),
+        ("row.rubric_version", "v0"),
+        ("row.source_revision", "0" * 40),
+        ("row.primary_competency", "cognitive_discipline"),
+        ("row.critical_failure_classes", [MARKER]),
+        ("row.denominator", True),
+        ("row.passed", False),
+        ("row.privacy_disposition", "unresolved"),
+        ("row.content_sha256", MARKER),
+        ("row.critical_failure", True),
+        ("row.competency_scores", {"emotional_awareness": 5}),
+        ("row.competency_scores", {"emotional_awareness": True}),
+        ("row.reviewer_id", MARKER),
+    ],
+)
+def test_incompatible_archive_fails_closed(tmp_path, archive, field, value, capsys):
+    arm = archive["arms"]["student"]
+    run = arm["run"]
+    targets = {"": arm, "run": run, "row": run["tasks"][0]}
+    section, _, key = field.rpartition(".")
+    targets[section][key] = value
+    source = tmp_path / "bad.json"
+    source.write_text(json.dumps(archive), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid or incompatible") as error:
+        load_comparison(source)
+    assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert MARKER not in captured.err + captured.out + str(error.value)
+    assert not list(tmp_path.glob("euthymia-comparison.*"))
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "missing", "incomplete", "cross_pair"])
+def test_frozen_membership_required_across_all_arms(tmp_path, archive, defect):
+    arms = archive["arms"]
+    tasks = arms["student"]["run"]["tasks"]
+    if defect == "duplicate":
+        tasks[0]["task_id_sha256"] = tasks[1]["task_id_sha256"]
+    elif defect == "missing":
+        tasks.pop()
+    elif defect == "incomplete":
+        del arms["student"]
+    else:
+        for role in ("teacher", "student"):
+            arms[role]["run"]["tasks"][0]["task_id_sha256"] = "b" * 64
+    source = tmp_path / "bad.json"
+    source.write_text(json.dumps(archive), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid or incompatible"):
+        load_comparison(source)
+
+
+def test_archive_cannot_be_overwritten_by_report(tmp_path):
+    source = tmp_path / "euthymia-comparison.json"
+    source.write_bytes(ARCHIVE.read_bytes())
+    assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 1
+    assert source.read_bytes() == ARCHIVE.read_bytes()

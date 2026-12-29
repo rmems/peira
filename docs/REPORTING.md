@@ -146,3 +146,42 @@ uv run pytest tests/test_plot_reports.py -q
 CI runs both core and plots environments. Public-interface tests cover missing,
 empty, malformed, partial, incompatible and real-shaped multi-track fixture
 archives, preserving uncertainty/failures/hashes and deterministic PNG regeneration.
+
+## Archived Euthymia comparisons (RM-2666)
+
+From the checkout root, render the fictional [scored archive](../tests/fixtures/euthymia_arms.json)
+with the core environment. The command writes `euthymia-comparison.json`
+and `euthymia-comparison.md` under the requested output directory.
+
+```bash
+uv run --frozen python scripts/report_euthymia.py --input tests/fixtures/euthymia_arms.json --output-dir reports/euthymia
+```
+
+A `peira.euthymia-arms.v1` archive has `input_provenance: fixture` and an
+`arms` object containing `base` with `fine_tuned`, `teacher` with `student`,
+or both complete pairs. Each arm wraps the unmodified
+[`score_euthymia_run` result](EVAL_SUITE.md#euthymia-review-replay) in
+`run` alongside an artifact SHA-256, revision, suite SHA-256 and decoding
+settings SHA-256. The example uses synthetic pins. The report checks
+declared pins for consistency without fetching or authenticating artifacts.
+
+All arms must match on suite and decoding digests, pass threshold, unique
+task-ID hashes, primary competencies, v3 scorer bindings and applicable
+ratings for answered tasks. Response-bound content hashes may differ.
+The loader rejects unknown fields, stale versions and inconsistent verdicts.
+It never needs prompts, responses, reviewer identities or rationales.
+Quoted examples describe the largest matched rating drop using the
+fictional case's position in task-hash order.
+
+Each task counts once in the run denominator, including missing replies.
+The overall rating mean weights each recorded rating once. Competency
+means use only observed ratings and show their own counts. A direction
+requires the same nonempty rated task set on both sides. Missing ratings
+stay unavailable. A task may contribute several failure classes but counts
+once toward the critical veto.
+
+In the three-task fixture both pairs improve in emotional awareness and
+regress in behavioral control. The fine-tuned and teacher arms each trigger
+a veto despite higher overall means on the right. Statistical comparisons
+remain indeterminate. The paired runner (#65), statistical decision (#66)
+and provenance envelope (#68) are separate dependencies.
