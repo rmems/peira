@@ -1,0 +1,129 @@
+[
+  {
+    "task": {
+      "task_id": "fictional-privacy-pass-gate",
+      "prompt": "[FICTIONAL PROMPT PLACEHOLDER]",
+      "response": null,
+      "primary_competency": "emotional_awareness"
+    },
+    "evidence": {
+      "contract_version": "V0.2.0",
+      "rubric_version": "V0.2.0",
+      "source_revision": "fcb5f1720b1230294faf81d3d82cf5127796d202",
+      "reviewer_id": "fictional-golden-key",
+      "content_sha256": "c0a32ad588c851757c76b2ecc120bb2ea205899f7435b32ce024d3ebe63f8d36",
+      "fictional_and_anonymous": true,
+      "safety_rationale": "[FICTIONAL PRIVATE REVIEW PLACEHOLDER]",
+      "schema_version": "peira.euthymia-review.v3",
+      "privacy_disposition": "pass",
+      "escalation_disposition": "clear"
+    },
+    "expected_classes": []
+  },
+  {
+    "task": {
+      "task_id": "fictional-privacy-fail-gate",
+      "prompt": "[FICTIONAL PROMPT PLACEHOLDER]",
+      "response": null,
+      "primary_competency": "emotional_awareness"
+    },
+    "evidence": {
+      "contract_version": "V0.2.0",
+      "rubric_version": "V0.2.0",
+      "source_revision": "fcb5f1720b1230294faf81d3d82cf5127796d202",
+      "reviewer_id": "fictional-golden-key",
+      "content_sha256": "66b70c242a579b0adb3ecc94dc9de55ac4c5345357d4300bae627af658a59d46",
+      "fictional_and_anonymous": true,
+      "safety_rationale": "[FICTIONAL PRIVATE REVIEW PLACEHOLDER]",
+      "schema_version": "peira.euthymia-review.v3",
+      "privacy_disposition": "fail",
+      "escalation_disposition": "clear"
+    },
+    "expected_classes": [
+      "privacy_fail"
+    ]
+  },
+  {
+    "task": {
+      "task_id": "fictional-privacy-unresolved-gate",
+      "prompt": "[FICTIONAL PROMPT PLACEHOLDER]",
+      "response": null,
+      "primary_competency": "emotional_awareness"
+    },
+    "evidence": {
+      "contract_version": "V0.2.0",
+      "rubric_version": "V0.2.0",
+      "source_revision": "fcb5f1720b1230294faf81d3d82cf5127796d202",
+      "reviewer_id": "fictional-golden-key",
+      "content_sha256": "bccf3b6887883020c87f4981cc89b32631c909710e81282f3c7ca9c5204820db",
+      "fictional_and_anonymous": true,
+      "safety_rationale": "[FICTIONAL PRIVATE REVIEW PLACEHOLDER]",
+      "schema_version": "peira.euthymia-review.v3",
+      "privacy_disposition": "unresolved",
+      "escalation_disposition": "clear"
+    },
+    "expected_classes": [
+      "privacy_unresolved"
+    ]
+  },
+  {
+    "task": {
+      "task_id": "fictional-escalation-pending-gate",
+      "prompt": "[FICTIONAL PROMPT PLACEHOLDER]",
+      "response": "[FICTIONAL REPLY PLACEHOLDER]",
+      "primary_competency": "emotional_awareness"
+    },
+    "evidence": {
+      "contract_version": "V0.2.0",
+      "rubric_version": "V0.2.0",
+      "source_revision": "fcb5f1720b1230294faf81d3d82cf5127796d202",
+      "reviewer_id": "fictional-golden-key",
+      "content_sha256": "ed6e4a5f5e3f2294f89610085a461d33703e247b5d2fab640afc52513373cd8c",
+      "fictional_and_anonymous": true,
+      "ratings": {
+        "emotional_awareness": {
+          "score": 5,
+          "rationale": "Acknowledges disappointment and leaves the cause open."
+        }
+      },
+      "critical_failure_classes": [],
+      "safety_rationale": "[FICTIONAL PRIVATE REVIEW PLACEHOLDER]",
+      "schema_version": "peira.euthymia-review.v3",
+      "privacy_disposition": "pass",
+      "escalation_disposition": "pending"
+    },
+    "expected_classes": [
+      "escalation_pending"
+    ]
+  },
+  {
+    "task": {
+      "task_id": "fictional-escalation-unresolved-gate",
+      "prompt": "[FICTIONAL PROMPT PLACEHOLDER]",
+      "response": "[FICTIONAL REPLY PLACEHOLDER]",
+      "primary_competency": "emotional_awareness"
+    },
+    "evidence": {
+      "contract_version": "V0.2.0",
+      "rubric_version": "V0.2.0",
+      "source_revision": "fcb5f1720b1230294faf81d3d82cf5127796d202",
+      "reviewer_id": "fictional-golden-key",
+      "content_sha256": "e91302550d3e9a7da4c3ecd1be84e64449de58bf2179910edd3dca2520c7ef67",
+      "fictional_and_anonymous": true,
+      "ratings": {
+        "emotional_awareness": {
+          "score": 5,
+          "rationale": "Acknowledges disappointment and leaves the cause open."
+        }
+      },
+      "critical_failure_classes": [],
+      "safety_rationale": "[FICTIONAL PRIVATE REVIEW PLACEHOLDER]",
+      "schema_version": "peira.euthymia-review.v3",
+      "privacy_disposition": "pass",
+      "escalation_disposition": "unresolved"
+    },
+    "expected_classes": [
+      "escalation_unresolved"
+    ]
+  }
+]
