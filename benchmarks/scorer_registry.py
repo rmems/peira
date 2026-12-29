@@ -57,7 +57,7 @@ def _score_euthymia_tasks(
 def score_euthymia_run(
     tasks: Iterable[tuple[str, EuthymiaTask, Mapping | None]], *, min_pass_rate: float
 ) -> dict:
-    """Score every task and apply the §3 and §4 gates independently of the pass rate."""
+    """Score every task and apply the critical-failure gates independently of the pass rate."""
     if not 0 <= min_pass_rate <= 1:
         raise ValueError("min_pass_rate must be in [0, 1]")
     results = _score_euthymia_tasks(tasks)

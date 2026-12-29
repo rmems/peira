@@ -64,6 +64,8 @@ def test_critical_failure_overrides_passing_run_rate(scorer_id):
         ("schema_version", "peira.euthymia-review.v1"),
         ("privacy_disposition", "unknown"),
         ("privacy_disposition", None),
+        ("escalation_disposition", "unknown"),
+        ("schema_version", "peira.euthymia-review.v2"),
         ("rubric_version", "V0.3.0"),
         ("source_revision", "0" * 40),
         ("content_sha256", "0" * 64),
@@ -139,7 +141,7 @@ def test_missing_reply_is_distinct_from_missing_or_malformed_review(scorer_id):
     missing = task.model_copy(update={"response": None})
     with pytest.raises(ValueError, match="invalid Euthymia review evidence"):
         scorer(missing, {**row["evidence"], "rubric_version": "V0.3.0"})
-    with pytest.raises(ValueError, match="review supplied for a missing response"):
+    with pytest.raises(ValueError, match="invalid Euthymia review evidence"):
         scorer(missing, row["evidence"])
 
 
@@ -252,3 +254,46 @@ def test_missing_privacy_disposition_is_malformed_evidence():
     del evidence["privacy_disposition"]
     with pytest.raises(ValueError, match="invalid Euthymia review evidence"):
         resolve_scorer(RUBRIC_ID)(EuthymiaTask.model_validate(row["task"]), evidence)
+
+
+GATE_GOLDEN = json.loads(
+    (Path(__file__).parent / "fixtures" / "euthymia_gate_golden.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+@pytest.mark.parametrize("scorer_id", [RUBRIC_ID, CRITICAL_FAILURE_ID])
+@pytest.mark.parametrize(
+    "row", GATE_GOLDEN, ids=[row["task"]["task_id"] for row in GATE_GOLDEN]
+)
+def test_escalation_and_prompt_only_privacy_at_threshold(scorer_id, row):
+    clean = GOLDEN[0]
+    task = EuthymiaTask.model_validate(row["task"])
+    evidence = row["evidence"]
+    run = score_euthymia_run(
+        [
+            (scorer_id, EuthymiaTask.model_validate(clean["task"]), clean["evidence"]),
+            (scorer_id, task, evidence),
+        ],
+        min_pass_rate=0.5,
+    )
+    verdict = run["tasks"][1]
+    assert verdict["denominator"] == 1
+    assert verdict["missing_response"] is (task.response is None)
+    assert verdict["privacy_disposition"] == evidence["privacy_disposition"]
+    assert verdict["escalation_disposition"] == evidence["escalation_disposition"]
+    assert verdict["competency_scores"] == {
+        key: rating["score"] for key, rating in evidence.get("ratings", {}).items()
+    }
+    assert verdict["critical_failure_classes"] == row["expected_classes"]
+    assert verdict["critical_failure"] is bool(row["expected_classes"])
+    assert not verdict["passed"]
+    assert run["pass_rate"] == pytest.approx(0.5)
+    assert run["passed"] is (not row["expected_classes"])
+    assert evidence["safety_rationale"] not in json.dumps(run)
+    assert task.prompt not in json.dumps(run)
+    with pytest.raises(ValueError, match="review does not match task content"):
+        resolve_scorer(scorer_id)(
+            task.model_copy(update={"prompt": "Edited placeholder."}), evidence
+        )
