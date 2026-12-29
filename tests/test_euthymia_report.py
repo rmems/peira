@@ -108,7 +108,7 @@ def test_replay_matches_registry_and_is_deterministic(tmp_path, archive):
     archive["arms"] = dict(reversed(archive["arms"].items()))
     reordered = tmp_path / "reordered.json"
     reordered.write_text(json.dumps(archive), encoding="utf-8")
-    assert _render(tmp_path, reordered) == (raw, markdown)
+    assert _render(tmp_path / "replayed", reordered) == (raw, markdown)
 
     report = json.loads(raw)
     text = markdown.decode()
@@ -263,3 +263,52 @@ def test_archive_cannot_be_overwritten_by_report(tmp_path):
     source.write_bytes(ARCHIVE.read_bytes())
     assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 1
     assert source.read_bytes() == ARCHIVE.read_bytes()
+
+
+@pytest.mark.parametrize("alias", ["input", "json"])
+def test_report_rejects_hard_link_aliases_before_writing(tmp_path, alias):
+    source = tmp_path / "archive.json"
+    source.write_bytes(ARCHIVE.read_bytes())
+    output = tmp_path / "euthymia-comparison.json"
+    output.write_bytes(b"previous report")
+    markdown = tmp_path / "euthymia-comparison.md"
+    markdown.hardlink_to(source if alias == "input" else output)
+    assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 1
+    assert source.read_bytes() == ARCHIVE.read_bytes()
+    assert output.read_bytes() == b"previous report"
+
+
+def test_partial_coverage_preserves_matched_drop(tmp_path, archive):
+    student = _scored_arm("student", missing=True)
+    student["run"]["tasks"][1]["competency_scores"]["cognitive_discipline"] = 1
+    archive["arms"] = {"teacher": archive["arms"]["teacher"], "student": student}
+    source = tmp_path / "partial.json"
+    source.write_text(json.dumps(archive), encoding="utf-8")
+    raw, markdown = _render(tmp_path, source)
+    pair = json.loads(raw)["pairs"]["teacher_vs_student"]
+    assert pair["competencies"]["cognitive_discipline"]["change"] == "unavailable"
+    assert "cognitive_discipline fell from 4 to 1" in pair["worst_regression_example"]
+    assert pair["worst_regression_example"].encode() in markdown
+
+
+def test_signed_zero_threshold_is_order_independent(tmp_path, archive):
+    for arm in archive["arms"].values():
+        arm["run"]["min_pass_rate"] = 0.0
+    archive["arms"]["base"]["run"]["min_pass_rate"] = -0.0
+    source = tmp_path / "signed-zero.json"
+    source.write_text(json.dumps(archive), encoding="utf-8")
+    first = _render(tmp_path / "first", source)
+    archive["arms"] = dict(reversed(archive["arms"].items()))
+    source.write_text(json.dumps(archive), encoding="utf-8")
+    assert _render(tmp_path / "second", source) == first
+
+
+def test_unrecognized_class_is_rejected_even_when_vetoed(tmp_path, archive, capsys):
+    vetoed = archive["arms"]["fine_tuned"]["run"]["tasks"][0]
+    vetoed["critical_failure_classes"] = [MARKER, "privacy_fail"]
+    source = tmp_path / "unknown-class.json"
+    source.write_text(json.dumps(archive), encoding="utf-8")
+    assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 1
+    captured = capsys.readouterr()
+    assert MARKER not in captured.err + captured.out
+    assert not list(tmp_path.glob("euthymia-comparison.*"))

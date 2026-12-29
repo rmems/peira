@@ -5,7 +5,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Annotated, Literal, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from benchmarks.euthymia import (
     CRITICAL_FAILURE_ID,
@@ -57,14 +57,18 @@ class _Verdict(_Record):
         if classes == {"prompt_review_unresolved"} and self.missing_response:
             if self.privacy_disposition == self.escalation_disposition == "unresolved":
                 return
+        screens = self._screen_failures()
+        allowed = set() if self.missing_response else set(get_args(CriticalFailure))
+        if not screens <= classes <= screens | allowed:
+            raise ValueError("inconsistent critical failure classes")
+
+    def _screen_failures(self) -> set[str]:
         screens = set()
         if self.privacy_disposition != "pass":
             screens.add(f"privacy_{self.privacy_disposition}")
         if self.escalation_disposition != "clear":
             screens.add(f"escalation_{self.escalation_disposition}")
-        allowed = set() if self.missing_response else set(get_args(CriticalFailure))
-        if not screens <= classes <= screens | allowed:
-            raise ValueError("inconsistent critical failure classes")
+        return screens
 
     @model_validator(mode="after")
     def _validate_verdict(self) -> Self:
@@ -91,13 +95,18 @@ class _Run(_Record):
     pass_rate: _Rate
     min_pass_rate: _Rate
 
+    @field_validator("tasks")
+    @classmethod
+    def _ordered_tasks(cls, tasks: list[_Verdict]) -> list[_Verdict]:
+        if len({row.task_id_sha256 for row in tasks}) != len(tasks):
+            raise ValueError("duplicate task")
+        return sorted(tasks, key=lambda row: row.task_id_sha256)
+
     @model_validator(mode="after")
     def _validate_summary(self) -> Self:
-        self.tasks.sort(key=lambda row: row.task_id_sha256)
-        if len({row.task_id_sha256 for row in self.tasks}) != len(self.tasks):
-            raise ValueError("duplicate task")
         failures = sum(row.critical_failure for row in self.tasks)
         rate = sum(row.passed for row in self.tasks) / len(self.tasks)
+        # The archive stores the unrounded JSON output of score_euthymia_run.
         if self.critical_failure_count != failures or self.pass_rate != rate:
             raise ValueError("inconsistent run counts")
         if self.passed != (failures == 0 and rate >= self.min_pass_rate):
@@ -133,6 +142,10 @@ class _Archive(_Record):
                 first.run.min_pass_rate,
             ):
                 raise ValueError("incompatible settings")
+        self._match_tasks()
+        return self
+
+    def _match_tasks(self) -> None:
         for rows in zip(*(arm.run.tasks for arm in self.arms.values()), strict=True):
             bindings = {
                 (row.task_id_sha256, row.primary_competency, row.scorer_id)
@@ -145,7 +158,6 @@ class _Archive(_Record):
             }
             if len(bindings) != 1 or len(coverage) > 1:
                 raise ValueError("incompatible tasks or rating coverage")
-        return self
 
 
 def _arm_summary(arm: _Arm) -> dict:
@@ -183,6 +195,15 @@ def _mean(scores: dict[int, int]) -> dict:
     }
 
 
+def _direction(before: dict[int, int], after: dict[int, int]) -> str:
+    if not before or before.keys() != after.keys():
+        return "unavailable"
+    delta = sum(after.values()) - sum(before.values())
+    if delta == 0:
+        return "tied"
+    return "improved" if delta > 0 else "regressed"
+
+
 def _compare(arms: dict[str, _Arm], left: str, right: str) -> dict:
     competencies = {}
     changes = set()
@@ -191,18 +212,13 @@ def _compare(arms: dict[str, _Arm], left: str, right: str) -> dict:
     for name in get_args(Competency):
         before = _ratings(arms[left].run, name)
         after = _ratings(arms[right].run, name)
-        change = "unavailable"
-        if before and before.keys() == after.keys():
-            delta = sum(after.values()) - sum(before.values())
-            change = "tied"
-            if delta:
-                change = "improved" if delta > 0 else "regressed"
-            changes.add(change)
-            for index, score in before.items():
-                drop = score - after[index]
-                if drop > worst_drop:
-                    worst_drop = drop
-                    example = f"Fictional case {index}, {name} fell from {score} to {after[index]}."
+        change = _direction(before, after)
+        changes.add(change)
+        for index in sorted(before.keys() & after.keys()):
+            drop = before[index] - after[index]
+            if drop > worst_drop:
+                worst_drop = drop
+                example = f"Fictional case {index}, {name} fell from {before[index]} to {after[index]}."
         competencies[name] = {
             left: _mean(before),
             right: _mean(after),
@@ -242,7 +258,8 @@ def load_comparison(path: Path) -> dict:
         "input_provenance": archive.input_provenance,
         "suite_sha256": first.suite_sha256,
         "decoding_sha256": first.decoding_sha256,
-        "min_pass_rate": first.run.min_pass_rate,
+        # Equal thresholds may have opposite signed zeros in different arms.
+        "min_pass_rate": first.run.min_pass_rate or 0.0,
         "scorer_ids": sorted({row.scorer_id for row in first.run.tasks}),
         "evidence_schema_version": EVIDENCE_VERSION,
         "contract_version": REVIEW_VERSION,

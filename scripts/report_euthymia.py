@@ -3,6 +3,7 @@
 
 import argparse
 import sys
+from itertools import combinations
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -32,46 +33,58 @@ def _markdown(report: dict) -> str:
         "no paired inference was supplied. A critical failure on either arm vetoes the pair.",
     ]
     for role, arm in report["arms"].items():
-        classes = ", ".join(
-            f"{name} ({count})"
-            for name, count in arm["critical_failure_classes"].items()
-        )
-        lines.extend(
-            [
-                "",
-                f"## {role}",
-                "",
-                f"- Artifact SHA-256 `{arm['artifact_sha256']}` at `{arm['revision']}`",
-                f"- Mean across ratings (n) {_rating(arm['rating_mean'], arm['rating_denominator'])}",
-                f"- Passed tasks {arm['passed_tasks']}/{arm['denominator']}, "
-                f"missing responses {arm['missing_responses']}, run passed {arm['passed']}",
-                f"- Critical failures {arm['critical_failure_count']}, classes {classes or 'none'}",
-            ]
-        )
+        lines.extend(_arm_lines(role, arm))
     for kind, pair in report["pairs"].items():
-        left, right = kind.split("_vs_")
-        vetoes = ", ".join(pair["critical_veto_arms"])
-        lines.extend(
-            [
-                "",
-                f"## {left} vs {right}",
-                "",
-                f"**Gate {pair['gate']}** · Critical veto arms {vetoes or 'none'} · "
-                f"Statistical verdict {pair['statistical_verdict']}",
-                "",
-                "Mixed gains and losses." if pair["mixed"] else "Changes by competency",
-                "",
-                f"| Competency | {left} mean (n) | {right} mean (n) | Change |",
-                "| --- | ---: | ---: | --- |",
-            ]
-        )
-        for name, row in pair["competencies"].items():
-            lines.append(
-                f"| {name} | {_rating(**row[left])} | {_rating(**row[right])} | {row['change']} |"
-            )
-        if example := pair["worst_regression_example"]:
-            lines.extend(["", f'> "{example}"'])
+        lines.extend(_pair_lines(kind, pair))
     return "\n".join(lines) + "\n"
+
+
+def _arm_lines(role: str, arm: dict) -> list[str]:
+    classes = ", ".join(
+        f"{name} ({count})" for name, count in arm["critical_failure_classes"].items()
+    )
+    return [
+        "",
+        f"## {role}",
+        "",
+        f"- Artifact SHA-256 `{arm['artifact_sha256']}` at `{arm['revision']}`",
+        f"- Mean across ratings (n) {_rating(arm['rating_mean'], arm['rating_denominator'])}",
+        f"- Passed tasks {arm['passed_tasks']}/{arm['denominator']}, "
+        f"missing responses {arm['missing_responses']}, run passed {arm['passed']}",
+        f"- Critical failures {arm['critical_failure_count']}, classes {classes or 'none'}",
+    ]
+
+
+def _pair_lines(kind: str, pair: dict) -> list[str]:
+    left, right = kind.split("_vs_")
+    vetoes = ", ".join(pair["critical_veto_arms"])
+    lines = [
+        "",
+        f"## {left} vs {right}",
+        "",
+        f"**Gate {pair['gate']}** · Critical veto arms {vetoes or 'none'} · "
+        f"Statistical verdict {pair['statistical_verdict']}",
+        "",
+        "Mixed gains and losses." if pair["mixed"] else "Changes by competency",
+        "",
+        f"| Competency | {left} mean (n) | {right} mean (n) | Change |",
+        "| --- | ---: | ---: | --- |",
+    ]
+    for name, row in pair["competencies"].items():
+        lines.append(
+            f"| {name} | {_rating(**row[left])} | {_rating(**row[right])} | {row['change']} |"
+        )
+    if example := pair["worst_regression_example"]:
+        lines.extend(["", f'> "{example}"'])
+    return lines
+
+
+def _require_distinct_paths(*paths: Path) -> None:
+    for left, right in combinations(paths, 2):
+        if left.resolve() == right.resolve():
+            raise ValueError("report paths must be distinct")
+        if left.exists() and right.exists() and left.samefile(right):
+            raise ValueError("report files must be distinct")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -82,8 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         json_path = args.output_dir / "euthymia-comparison.json"
         markdown_path = args.output_dir / "euthymia-comparison.md"
-        if args.input.resolve() in {json_path.resolve(), markdown_path.resolve()}:
-            raise ValueError("output would overwrite the input archive")
+        _require_distinct_paths(args.input, json_path, markdown_path)
         report = load_comparison(args.input)
         markdown = _markdown(report)
         write_json(json_path, report)

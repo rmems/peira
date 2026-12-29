@@ -164,14 +164,17 @@ or both complete pairs. Each arm wraps the unmodified
 `run` alongside an artifact SHA-256, revision, suite SHA-256 and decoding
 settings SHA-256. The example uses synthetic pins. The report checks
 declared pins for consistency without fetching or authenticating artifacts.
+Keep the scorer's full JSON precision for `pass_rate`. The loader checks
+that value against the count of passed tasks divided by the task count.
 
 All arms must match on suite and decoding digests, pass threshold, unique
 task-ID hashes, primary competencies, v3 scorer bindings and applicable
 ratings for answered tasks. Response-bound content hashes may differ.
 The loader rejects unknown fields, stale versions and inconsistent verdicts.
 It never needs prompts, responses, reviewer identities or rationales.
-Quoted examples describe the largest matched rating drop using the
-fictional case's position in task-hash order.
+Quoted examples describe the largest drop among tasks rated by both arms,
+even when another task lacks a reply. Each example uses the fictional
+case's position in task-hash order.
 
 Each task counts once in the run denominator, including missing replies.
 The overall rating mean weights each recorded rating once. Competency
