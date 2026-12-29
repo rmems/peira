@@ -124,9 +124,11 @@ def test_missing_reply_counts_as_failed_trial(scorer_id, reply):
     assert verdict["passed"] is False
     assert verdict["denominator"] == 1
     assert verdict["competency_scores"] == {}
-    assert verdict["critical_failure"] is None
-    assert verdict["privacy_disposition"] is None
-    assert run["critical_failure_count"] == 0
+    assert verdict["critical_failure"] is True
+    assert verdict["privacy_disposition"] == "unresolved"
+    assert verdict["escalation_disposition"] == "unresolved"
+    assert verdict["critical_failure_classes"] == ["prompt_review_unresolved"]
+    assert run["critical_failure_count"] == 1
     assert run["pass_rate"] == pytest.approx(0.5)
     assert run["passed"] is False
 
@@ -297,3 +299,31 @@ def test_escalation_and_prompt_only_privacy_at_threshold(scorer_id, row):
         resolve_scorer(scorer_id)(
             task.model_copy(update={"prompt": "Edited placeholder."}), evidence
         )
+
+
+@pytest.mark.parametrize("scorer_id", [RUBRIC_ID, CRITICAL_FAILURE_ID])
+def test_absent_prompt_review_vetoes_run_at_exact_threshold(scorer_id):
+    clean = GOLDEN[0]
+    unanswered = GATE_GOLDEN[0]
+    passing_task = (
+        scorer_id,
+        EuthymiaTask.model_validate(clean["task"]),
+        clean["evidence"],
+    )
+    missing = EuthymiaTask.model_validate(unanswered["task"])
+
+    reviewed_run = score_euthymia_run(
+        [passing_task, (scorer_id, missing, unanswered["evidence"])], min_pass_rate=0.5
+    )
+    unreviewed_run = score_euthymia_run(
+        [passing_task, (scorer_id, missing, None)], min_pass_rate=0.5
+    )
+    assert reviewed_run["pass_rate"] == pytest.approx(0.5)
+    assert unreviewed_run["pass_rate"] == pytest.approx(0.5)
+    assert reviewed_run["passed"]
+    assert not unreviewed_run["passed"]
+    assert unreviewed_run["critical_failure_count"] == 1
+    assert unreviewed_run["tasks"][1]["denominator"] == 1
+    assert unreviewed_run["tasks"][1]["critical_failure_classes"] == [
+        "prompt_review_unresolved"
+    ]

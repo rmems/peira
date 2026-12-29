@@ -71,16 +71,17 @@ immutable. Read-only evidence mappings are snapshotted before strict
 validation. Preconstructed review models and invalid or stale evidence raise
 an evaluation error.
 
-Record the independent §39 escalation disposition as `clear`, `pending`,
-or `unresolved`. Pending and unresolved reviews veto the run even when
+Both full and prompt-only evidence require `escalation_disposition`. Record
+the independent §39 disposition as `clear`, `pending`, or `unresolved`. Pending and unresolved reviews veto the run even when
 privacy is clear and every rubric score is 5.
 
 For an omitted, empty or whitespace-only reply, a prompt-only review can
 record privacy and escalation using the digest with a null response. Use the
 same version, reviewer, attestation and rationale fields and omit ratings
-and §3 classes. Without review evidence both dispositions are null. A
-missing reply always fails with denominator 1 and empty competency scores.
-Prompt-only privacy failures and unresolved screens still veto the run.
+and §3 classes. A missing reply always fails with denominator 1 and empty
+competency scores. Without review evidence, both dispositions are unresolved
+and `prompt_review_unresolved` vetoes the run. Prompt-only privacy failures
+and unresolved screens also veto the run.
 
 Verdicts include task and content hashes, version pins, competency scores,
 dispositions, and controlled failure classes. Candidate text, raw task and
