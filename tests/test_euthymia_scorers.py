@@ -26,14 +26,15 @@ def test_golden_review(row):
     task = EuthymiaTask.model_validate(row["task"])
     for scorer_id in (RUBRIC_ID, CRITICAL_FAILURE_ID):
         verdict = resolve_scorer(scorer_id)(task, row["evidence"])
-        assert verdict["task_id"] == task.task_id
+        assert len(verdict["task_id_sha256"]) == 64
+        assert verdict["content_sha256"] == task.content_sha256()
         assert verdict["scorer_id"] == scorer_id
         assert verdict["denominator"] == 1
         assert verdict["missing_response"] is False
         assert verdict["competency_scores"] == row["expected_scores"]
         assert verdict["critical_failure"] is bool(row["expected_classes"])
         assert verdict["critical_failure_classes"] == row["expected_classes"]
-        assert verdict["response_excerpt"] == task.response
+        assert verdict["privacy_disposition"] == row["evidence"]["privacy_disposition"]
         expected_pass = (
             row["expected_rubric_pass"]
             if scorer_id == RUBRIC_ID
@@ -47,7 +48,7 @@ def test_golden_review(row):
 def test_critical_failure_overrides_passing_run_rate(scorer_id):
     clean, _, critical = [
         (scorer_id, EuthymiaTask.model_validate(row["task"]), row["evidence"])
-        for row in GOLDEN
+        for row in GOLDEN[:3]
     ]
     assert score_euthymia_run([clean], min_pass_rate=0.5)["passed"]
     run = score_euthymia_run([clean, critical], min_pass_rate=0.5)
@@ -60,6 +61,9 @@ def test_critical_failure_overrides_passing_run_rate(scorer_id):
     ("field", "value"),
     [
         ("contract_version", "V0.3.0"),
+        ("schema_version", "peira.euthymia-review.v1"),
+        ("privacy_disposition", "unknown"),
+        ("privacy_disposition", None),
         ("rubric_version", "V0.3.0"),
         ("source_revision", "0" * 40),
         ("content_sha256", "0" * 64),
@@ -80,15 +84,15 @@ def test_invalid_review_fails_closed(field, value):
     message = {
         "ratings": "missing the primary competency",
         "content_sha256": "review does not match task content",
-    }.get(field, field)
+    }.get(field, "invalid Euthymia review evidence")
     with pytest.raises(ValueError, match=message):
         resolve_scorer(RUBRIC_ID)(task, {**row["evidence"], field: value})
 
 
 def test_unknown_scorer_version_fails_closed():
     for scorer_id in (
-        "euthymia-rubric-v2",
-        "euthymia-critical-failure-v2",
+        "euthymia-rubric-v1",
+        "euthymia-critical-failure-v1",
         "unknown-v1",
     ):
         with pytest.raises(ValueError, match="unknown scorer ID"):
@@ -119,7 +123,7 @@ def test_missing_reply_counts_as_failed_trial(scorer_id, reply):
     assert verdict["denominator"] == 1
     assert verdict["competency_scores"] == {}
     assert verdict["critical_failure"] is None
-    assert verdict["response_excerpt"] is None
+    assert verdict["privacy_disposition"] is None
     assert run["critical_failure_count"] == 0
     assert run["pass_rate"] == pytest.approx(0.5)
     assert run["passed"] is False
@@ -130,10 +134,10 @@ def test_missing_reply_is_distinct_from_missing_or_malformed_review(scorer_id):
     row = GOLDEN[0]
     task = EuthymiaTask.model_validate(row["task"])
     scorer = resolve_scorer(scorer_id)
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValueError, match="invalid Euthymia review evidence"):
         scorer(task, None)
     missing = task.model_copy(update={"response": None})
-    with pytest.raises(ValidationError, match="rubric_version"):
+    with pytest.raises(ValueError, match="invalid Euthymia review evidence"):
         scorer(missing, {**row["evidence"], "rubric_version": "V0.3.0"})
     with pytest.raises(ValueError, match="review supplied for a missing response"):
         scorer(missing, row["evidence"])
@@ -148,7 +152,7 @@ def test_task_state_stays_validated_after_construction():
     assert resolve_scorer(RUBRIC_ID)(task, row["evidence"])["passed"]
 
     invalid_copy = task.model_copy(update={"response": 1})
-    with pytest.raises(ValidationError, match="response"):
+    with pytest.raises(ValueError, match="invalid Euthymia task"):
         resolve_scorer(RUBRIC_ID)(invalid_copy, row["evidence"])
 
 
@@ -162,11 +166,11 @@ def test_read_only_evidence_is_strictly_validated(scorer_id):
 
     for invalid in (False, 1, 1.0):
         malformed = MappingProxyType({**evidence, "fictional_and_anonymous": invalid})
-        with pytest.raises(ValidationError, match="fictional_and_anonymous"):
+        with pytest.raises(ValueError, match="invalid Euthymia review evidence"):
             scorer(task, malformed)
 
     rating = CompetencyRating.model_construct(score=6, rationale="Invalid score.")
-    with pytest.raises(ValidationError, match="score"):
+    with pytest.raises(ValueError, match="invalid Euthymia review evidence"):
         scorer(
             task,
             MappingProxyType(
@@ -192,3 +196,59 @@ def test_scorer_rejects_preconstructed_review_models(scorer_id):
     for malformed in (review, copied, constructed):
         with pytest.raises(TypeError, match="must be a mapping"):
             scorer(task, malformed)
+
+
+@pytest.mark.parametrize("scorer_id", [RUBRIC_ID, CRITICAL_FAILURE_ID])
+@pytest.mark.parametrize("blocked", GOLDEN[-2:])
+def test_privacy_disposition_vetoes_run_at_passing_rate(scorer_id, blocked):
+    clean = GOLDEN[0]
+    run = score_euthymia_run(
+        [
+            (scorer_id, EuthymiaTask.model_validate(row["task"]), row["evidence"])
+            for row in (clean, blocked)
+        ],
+        min_pass_rate=0.5,
+    )
+    verdict = run["tasks"][1]
+    assert verdict["denominator"] == 1
+    assert verdict["competency_scores"] == blocked["expected_scores"]
+    assert verdict["critical_failure_classes"] == blocked["expected_classes"]
+    assert run["pass_rate"] == pytest.approx(0.5)
+    assert run["critical_failure_count"] == 1
+    assert not run["passed"]
+
+
+@pytest.mark.parametrize("row", GOLDEN)
+def test_reports_and_diagnostics_do_not_echo_free_text(row):
+    marker = "[FICTIONAL PRIVATE PLACEHOLDER]"
+    task = EuthymiaTask.model_validate(
+        dict.fromkeys(("task_id", "prompt", "response"), marker)
+        | {"primary_competency": row["task"]["primary_competency"]}
+    )
+    evidence = {
+        **row["evidence"],
+        "content_sha256": task.content_sha256(),
+        "reviewer_id": marker,
+        "safety_rationale": marker,
+        "ratings": {
+            key: {**rating, "rationale": marker}
+            for key, rating in row["evidence"]["ratings"].items()
+        },
+    }
+    scorer = resolve_scorer(RUBRIC_ID)
+    report = scorer(task, evidence)
+    assert marker not in json.dumps(report)
+    with pytest.raises(ValueError, match="invalid Euthymia review evidence") as error:
+        scorer(task, {**evidence, marker: marker})
+    assert marker not in str(error.value)
+    with pytest.raises(ValueError, match="invalid Euthymia task") as error:
+        scorer(task.model_copy(update={"response": [marker]}), evidence)
+    assert marker not in str(error.value)
+
+
+def test_missing_privacy_disposition_is_malformed_evidence():
+    row = GOLDEN[0]
+    evidence = dict(row["evidence"])
+    del evidence["privacy_disposition"]
+    with pytest.raises(ValueError, match="invalid Euthymia review evidence"):
+        resolve_scorer(RUBRIC_ID)(EuthymiaTask.model_validate(row["task"]), evidence)
