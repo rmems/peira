@@ -24,11 +24,15 @@ def evidence(suite):
     rows = {}
     for task in suite.tasks:
         case = task.case
-        scored = [x for x in positions[case.example_id] if isinstance(x, float)]
+        tokens = positions[case.example_id]
+        scored = [x for x in tokens if isinstance(x, float)]
         rows[case.example_id] = {
             "dataset_release": suite.dataset_release.model_dump(),
             "dataset": "toy-cpt",
             "policy": case.metadata["cpt_loss"]["policy"].copy(),
+            "next_token_positions": len(tokens),
+            "masked_tokens": tokens.count("mask"),
+            "padding_tokens": tokens.count("pad"),
             "summed_nll": sum(scored),
             "scored_tokens": len(scored),
         }
@@ -140,11 +144,41 @@ def test_invalid_evidence(suite, evidence, field, value):
     assert error.value.expected and error.value.observed
 
 
-@pytest.mark.parametrize("count", [0, 1.5, 2.0, 3, 4, 5])
+@pytest.mark.parametrize(("masked", "padding", "positions"), [(2, 1, 5), (1, 3, 6)])
+def test_stale_evidence_with_same_denominator(
+    suite, evidence, masked, padding, positions
+):
+    pin = suite.tasks[0].case.metadata["cpt_loss"]
+    pin.update(
+        masked_tokens=masked, padding_tokens=padding, next_token_positions=positions
+    )
+    with pytest.raises(ScorerError, match="incompatible CPT position counts") as error:
+        score(suite, evidence)
+    assert error.value.example_id == "toy:short"
+
+
+def test_empty_suite_bypassing_loader_raises_scorer_error(suite):
+    empty = suite.model_copy(update={"tasks": ()})
+    scorer = resolve_scorer("cpt-loss-v1")
+    with pytest.raises(ScorerError, match="at least one task") as error:
+        scorer(empty, {})
+    assert error.value.example_id == "corpus"
+    assert error.value.observed == 0
+
+
+@pytest.mark.parametrize("count", [0, 1.5, 2.0])
 def test_require_exact_positive_integer_scored_count(suite, evidence, count):
     evidence["toy:short"]["scored_tokens"] = count
-    with pytest.raises(ScorerError):
+    with pytest.raises(ScorerError, match="invalid CPT evidence"):
         score(suite, evidence)
+
+
+@pytest.mark.parametrize("count", [1, 3, 4, 5])
+def test_valid_pin_with_wrong_scored_count(suite, evidence, count):
+    evidence["toy:short"]["scored_tokens"] = count
+    with pytest.raises(ScorerError, match="incompatible CPT scored tokens") as error:
+        score(suite, evidence)
+    assert (error.value.expected, error.value.observed) == (2, count)
 
 
 @pytest.mark.parametrize(
@@ -153,19 +187,36 @@ def test_require_exact_positive_integer_scored_count(suite, evidence, count):
         ("masked_tokens", -1),
         ("padding_tokens", True),
         ("next_token_positions", 0),
-        ("masked_tokens", 3),
-        ("padding_tokens", 10),
         ("next_token_positions", float("inf")),
     ],
 )
 def test_invalid_position_counts(suite, evidence, field, value):
     suite.tasks[0].case.metadata["cpt_loss"][field] = value
-    with pytest.raises(ScorerError):
+    with pytest.raises(ScorerError, match="invalid CPT pin"):
         score(suite, evidence)
 
 
+@pytest.mark.parametrize("padding", [4, 5])
+def test_exclusions_exhausting_positions_are_a_pin_error(suite, evidence, padding):
+    # The short document has five positions, one of which is masked.
+    suite.tasks[0].case.metadata["cpt_loss"]["padding_tokens"] = padding
+    with pytest.raises(ScorerError, match="invalid CPT pin") as error:
+        score(suite, evidence)
+    assert error.value.example_id == "toy:short"
+    assert "masked_tokens + padding_tokens" in error.value.observed[0]["msg"]
+
+
 @pytest.mark.parametrize(
-    "key", ["dataset_release", "policy", "summed_nll", "scored_tokens"]
+    "key",
+    [
+        "dataset_release",
+        "policy",
+        "next_token_positions",
+        "masked_tokens",
+        "padding_tokens",
+        "summed_nll",
+        "scored_tokens",
+    ],
 )
 def test_missing_evidence_fields(suite, evidence, key):
     del evidence["toy:short"][key]
@@ -216,5 +267,5 @@ def test_zero_loss_is_valid_with_scored_tokens(suite, evidence):
 
 def test_no_text_fallback(suite, evidence):
     evidence["toy:long"] = {"prediction": "hills."}
-    with pytest.raises(ScorerError, match="invalid CPT pin or evidence"):
+    with pytest.raises(ScorerError, match="invalid CPT evidence"):
         score(suite, evidence)

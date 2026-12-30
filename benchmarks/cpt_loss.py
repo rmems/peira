@@ -37,13 +37,30 @@ class _DocumentPin(BaseModel):
     masked_tokens: int = Field(ge=0)
     padding_tokens: int = Field(ge=0)
 
+    @property
+    def expected_tokens(self) -> int:
+        return self.next_token_positions - self.masked_tokens - self.padding_tokens
 
-class _Evidence(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    @property
+    def position_counts(self) -> dict[str, int]:
+        return {
+            "next_token_positions": self.next_token_positions,
+            "masked_tokens": self.masked_tokens,
+            "padding_tokens": self.padding_tokens,
+        }
 
+    @model_validator(mode="after")
+    def _check_counts(self) -> Self:
+        if self.expected_tokens <= 0:
+            raise ValueError(
+                "masked_tokens + padding_tokens must be less than next_token_positions"
+            )
+        return self
+
+
+class _Evidence(_DocumentPin):
     dataset_release: DatasetRelease
     dataset: str
-    policy: _Policy
     summed_nll: float = Field(ge=0, allow_inf_nan=False)
     scored_tokens: int = Field(gt=0)
 
@@ -52,9 +69,17 @@ def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
     """Score one CPT corpus in suite order, with evidence keyed by example ID.
 
     Each perplexity case pins policy and position counts in metadata.cpt_loss.
+    Each evidence row records that same policy and all three position counts.
     Masked and padding counts are disjoint. The producer must sum NLL in nats
     over scored next tokens only. No prompt or target text enters the metric.
     """
+    if not suite.tasks:
+        raise ScorerError(
+            "CPT suite requires at least one task",
+            example_id="corpus",
+            expected="positive task count",
+            observed=0,
+        )
     dataset = suite.tasks[0].case.dataset
     ids = [task.case.example_id for task in suite.tasks]
     if not isinstance(evidence, Mapping) or set(evidence) != set(ids):
@@ -81,10 +106,20 @@ def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
             )
         try:
             pin = _DocumentPin.model_validate(case.metadata.get("cpt_loss"))
+        except ValidationError as exc:
+            raise ScorerError(
+                "invalid CPT pin",
+                **identity,
+                expected="complete policy and at least one scored next token",
+                observed=exc.errors(
+                    include_input=False, include_url=False, include_context=False
+                ),
+            ) from None
+        try:
             row = _Evidence.model_validate(evidence[case.example_id])
         except ValidationError as exc:
             raise ScorerError(
-                "invalid CPT pin or evidence",
+                "invalid CPT evidence",
                 **identity,
                 expected="complete policy, release, finite nonnegative NLL and valid counts",
                 observed=exc.errors(
@@ -94,15 +129,13 @@ def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
 
         if policy is None:
             policy = pin.policy
-        expected_tokens = (
-            pin.next_token_positions - pin.masked_tokens - pin.padding_tokens
-        )
         for field, expected, observed in (
             ("dataset", dataset, row.dataset),
             ("dataset release", suite.dataset_release, row.dataset_release),
             ("suite policy", policy, pin.policy),
             ("evidence policy", pin.policy, row.policy),
-            ("scored tokens", expected_tokens, row.scored_tokens),
+            ("position counts", pin.position_counts, row.position_counts),
+            ("scored tokens", pin.expected_tokens, row.scored_tokens),
         ):
             if observed != expected:
                 raise ScorerError(
@@ -114,7 +147,7 @@ def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
         documents.append(
             {
                 **identity,
-                **pin.model_dump(exclude={"policy"}),
+                **row.position_counts,
                 "summed_nll": row.summed_nll,
                 "scored_tokens": row.scored_tokens,
             }
