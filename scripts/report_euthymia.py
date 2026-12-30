@@ -176,6 +176,10 @@ def main(argv: list[str] | None = None) -> int:
     markdown_path = args.output_dir / "euthymia-comparison.md"
     try:
         _require_distinct_paths(args.input, json_path, markdown_path)
+    except (ValueError, OSError):
+        print("Cannot validate Euthymia report paths.", file=sys.stderr)
+        return 1
+    try:
         if not args.input.is_file():
             raise ValueError("archive must be a regular file")
         report = load_comparison(args.input)

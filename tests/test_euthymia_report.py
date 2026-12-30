@@ -461,7 +461,7 @@ def test_report_link_is_preserved(tmp_path, dangling):
 
 
 @pytest.mark.parametrize("alias", ["input", "json"])
-def test_report_rejects_hard_link_aliases_before_writing(tmp_path, alias):
+def test_report_rejects_hard_link_aliases_before_writing(tmp_path, alias, capsys):
     source = tmp_path / "archive.json"
     source.write_bytes(ARCHIVE.read_bytes())
     output = tmp_path / "euthymia-comparison.json"
@@ -471,6 +471,7 @@ def test_report_rejects_hard_link_aliases_before_writing(tmp_path, alias):
     assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 1
     assert source.read_bytes() == ARCHIVE.read_bytes()
     assert output.read_bytes() == b"previous report"
+    assert capsys.readouterr().err == "Cannot validate Euthymia report paths.\n"
 
 
 def test_partial_coverage_preserves_matched_drop(tmp_path, archive):
