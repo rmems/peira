@@ -1,0 +1,65 @@
+{
+  "schema_version": "peira.eval-suite.v1",
+  "dataset_release": {
+    "repository": "https://github.com/example/fictional-cpt",
+    "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "source_path": "toy/held-out.jsonl"
+  },
+  "tasks": [
+    {
+      "scorer_id": "cpt-loss-v1",
+      "case": {
+        "example_id": "toy:short",
+        "dataset": "toy-cpt",
+        "split": "held-out",
+        "task": "perplexity",
+        "prompt": "A tiny kite",
+        "expected": "floated.",
+        "metadata": {
+          "cpt_loss": {
+            "policy": {
+              "tokenizer": "toy-piece",
+              "tokenizer_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "context_length": 8,
+              "boundary_policy": "reset-per-document",
+              "stride": 4
+            },
+            "next_token_positions": 5,
+            "masked_tokens": 1,
+            "padding_tokens": 2
+          }
+        }
+      }
+    },
+    {
+      "scorer_id": "cpt-loss-v1",
+      "case": {
+        "example_id": "toy:long",
+        "dataset": "toy-cpt",
+        "split": "held-out",
+        "task": "perplexity",
+        "prompt": "Six small kites drifted over the blue",
+        "expected": "hills.",
+        "metadata": {
+          "cpt_loss": {
+            "policy": {
+              "tokenizer": "toy-piece",
+              "tokenizer_revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "context_length": 8,
+              "boundary_policy": "reset-per-document",
+              "stride": 4
+            },
+            "next_token_positions": 8,
+            "masked_tokens": 2,
+            "padding_tokens": 0
+          }
+        }
+      }
+    }
+  ],
+  "gate_thresholds": {
+    "min_pass_rate": 0.75,
+    "max_regressions": 0,
+    "paired_test": {"method": "mcnemar", "alpha": 0.05}
+  }
+}
