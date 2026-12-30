@@ -5,7 +5,8 @@ import os
 import platform
 import random
 import secrets
-import subprocess
+# Fixed Git queries use argv without a shell.
+import subprocess  # nosec B404
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path

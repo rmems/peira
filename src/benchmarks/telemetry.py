@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import logging
 import os
 import platform
-import subprocess
+import shutil
+# Fixed CUDA probes use argv without a shell.
+import subprocess  # nosec B404
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from benchmarks.jsonio import write_json
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -86,38 +91,33 @@ def collect_system_snapshot() -> SystemSnapshot:
     )
 
 
-def _collect_cuda_version() -> str | None:
+def _cuda_tool_output(tool: str, *args: str) -> str:
+    executable = shutil.which(tool)
+    if executable is None:
+        return ""
     try:
-        output = subprocess.check_output(
-            ["nvidia-smi"],
+        # Only the NVIDIA tool names and flags below reach this probe.
+        return subprocess.check_output(  # nosec B603
+            [os.path.abspath(executable), *args],
             text=True,
             stderr=subprocess.DEVNULL,
             timeout=5,
         )
-        marker = "CUDA Version:"
-        if marker in output:
-            tail = output.split(marker, maxsplit=1)[1].strip()
-            parts = tail.split()
-            if parts:
-                return parts[0]
-    except Exception:
-        pass
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        logger.debug("Could not query CUDA with %s", tool, exc_info=True)
+        return ""
 
-    try:
-        output = subprocess.check_output(
-            ["nvcc", "--version"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-            timeout=5,
-        )
-        marker = "release "
-        if marker in output:
-            tail = output.split(marker, maxsplit=1)[1]
-            parts = tail.split(",", maxsplit=1)
-            if parts:
-                return parts[0].strip()
-    except Exception:
-        pass
+
+def _collect_cuda_version() -> str | None:
+    output = _cuda_tool_output("nvidia-smi")
+    _, marker, version = output.partition("CUDA Version:")
+    if marker and (parts := version.split()):
+        return parts[0]
+
+    output = _cuda_tool_output("nvcc", "--version")
+    _, marker, version = output.partition("release ")
+    if marker:
+        return version.partition(",")[0].strip()
 
     return None
 
@@ -183,7 +183,7 @@ def collect_gpu_metrics() -> list[GPUMetrics] | None:
                 try:
                     util = nvmlDeviceGetUtilizationRates(handle).gpu
                 except Exception:
-                    pass
+                    logger.debug("GPU %s utilization unavailable", i, exc_info=True)
 
                 mem_used = None
                 mem_total = None
@@ -192,31 +192,31 @@ def collect_gpu_metrics() -> list[GPUMetrics] | None:
                     mem_used = mem.used // (1024 * 1024)
                     mem_total = mem.total // (1024 * 1024)
                 except Exception:
-                    pass
+                    logger.debug("GPU %s memory unavailable", i, exc_info=True)
 
                 temp = None
                 try:
                     temp = nvmlDeviceGetTemperature(handle, NVML_TEMPERATURE_GPU)
                 except Exception:
-                    pass
+                    logger.debug("GPU %s temperature unavailable", i, exc_info=True)
 
                 power = None
                 try:
                     power = nvmlDeviceGetPowerUsage(handle) / 1000.0
                 except Exception:
-                    pass
+                    logger.debug("GPU %s power unavailable", i, exc_info=True)
 
                 clock_sm = None
                 try:
                     clock_sm = nvmlDeviceGetClockInfo(handle, NVML_CLOCK_SM)
                 except Exception:
-                    pass
+                    logger.debug("GPU %s SM clock unavailable", i, exc_info=True)
 
                 clock_mem = None
                 try:
                     clock_mem = nvmlDeviceGetClockInfo(handle, NVML_CLOCK_MEM)
                 except Exception:
-                    pass
+                    logger.debug("GPU %s memory clock unavailable", i, exc_info=True)
 
                 metrics.append(
                     GPUMetrics(
