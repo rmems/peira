@@ -5,8 +5,8 @@ import argparse
 import sys
 from itertools import combinations
 from pathlib import Path
-from shutil import copy2, rmtree
-from tempfile import mkdtemp
+from shutil import copy2
+from tempfile import TemporaryDirectory, mkdtemp
 
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
@@ -14,6 +14,8 @@ sys.path.insert(0, str(_ROOT / "src"))
 
 from benchmarks.euthymia_report import load_comparison  # noqa: E402
 from peira.jsonio import write_json  # noqa: E402
+
+_PENDING = ".euthymia-comparison.pending"
 
 
 def _rating(mean: float | None, denominator: int) -> str:
@@ -117,25 +119,31 @@ def _restore_pair(staging: Path, outputs: tuple[Path, Path]) -> None:
 
 def _write_pair(report: dict, json_path: Path, markdown_path: Path) -> None:
     outputs = (json_path, markdown_path)
-    # Exclusive creation serializes publishers, including separate CLI processes.
-    pending = json_path.parent / ".euthymia-comparison.pending"
-    pending.mkdir(parents=True)
-    staging = None
-    installing = False
-    try:
-        staging = Path(mkdtemp(dir=pending))
-        _stage_pair(report, staging, outputs)
-        installing = True
-        for path in outputs:
-            (staging / path.name).replace(path)
+    pending = json_path.parent / _PENDING
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=json_path.parent) as workspace:
+        claim = Path(workspace) / "claim"
+        # A nonempty directory cannot be replaced by a competing rename.
+        claim.mkdir()
+        staging = pending / Path(mkdtemp(dir=claim)).name
         installing = False
-    finally:
-        if staging is not None:
+        try:
+            if pending.exists():
+                raise FileExistsError("report publication pending")
+            claim.rename(pending)
+            _stage_pair(report, staging, outputs)
+            installing = True
+            for path in outputs:
+                (staging / path.name).replace(path)
+            installing = False
+        finally:
             if installing:
-                # Leave backups and the writer guard in place if recovery fails.
+                # Failed recovery leaves the reservation and backups intact.
                 _restore_pair(staging, outputs)
-            rmtree(staging)
-        pending.rmdir()
+            # The private name disappears only if this writer acquired the
+            # reservation, even if interrupted as rename returned.
+            if not claim.exists():
+                pending.rename(claim)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -150,7 +158,14 @@ def main(argv: list[str] | None = None) -> int:
         report = load_comparison(args.input)
         _write_pair(report, json_path, markdown_path)
     except (ValueError, OSError):
-        print("Cannot validate or write Euthymia comparison.", file=sys.stderr)
+        if (args.output_dir / _PENDING).exists():
+            print(
+                f"Publication pending. Retry after the writer finishes or inspect "
+                f"{_PENDING} for recovery if no writer is active.",
+                file=sys.stderr,
+            )
+        else:
+            print("Cannot validate or write Euthymia comparison.", file=sys.stderr)
         return 1
     return 0
 

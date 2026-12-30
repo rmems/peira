@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -340,7 +341,32 @@ def test_overlapping_writer_cannot_split_pair(tmp_path, archive, monkeypatch):
     assert _render(output, second) != expected
 
 
-def test_failed_rollback_retains_backup_and_blocks_retry(tmp_path, monkeypatch):
+@pytest.mark.parametrize("step", ["staging", "reservation"])
+def test_interrupted_setup_allows_retry(tmp_path, monkeypatch, step):
+    rename = Path.rename
+
+    def interrupt_staging(*args, **kwargs):
+        tempfile.mkdtemp(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    def interrupt_reservation(path, target):
+        result = rename(path, target)
+        if target.name == ".euthymia-comparison.pending":
+            raise KeyboardInterrupt
+        return result
+
+    with monkeypatch.context() as patch:
+        if step == "staging":
+            patch.setattr("scripts.report_euthymia.mkdtemp", interrupt_staging)
+        else:
+            patch.setattr(Path, "rename", interrupt_reservation)
+        with pytest.raises(KeyboardInterrupt):
+            _render(tmp_path, ARCHIVE)
+    assert not list(tmp_path.iterdir())
+    _render(tmp_path, ARCHIVE)
+
+
+def test_failed_rollback_retains_backup_and_blocks_retry(tmp_path, monkeypatch, capsys):
     report = tmp_path / "euthymia-comparison.json"
     report.write_bytes(b"previous JSON")
     replace = Path.replace
@@ -356,6 +382,7 @@ def test_failed_rollback_retains_backup_and_blocks_retry(tmp_path, monkeypatch):
         assert main(args) == 1
     assert main(args) == 1
     pending = tmp_path / ".euthymia-comparison.pending"
+    assert "inspect .euthymia-comparison.pending" in capsys.readouterr().err
     (backup,) = pending.glob("*/previous-euthymia-comparison.json")
     assert backup.read_bytes() == b"previous JSON"
 
