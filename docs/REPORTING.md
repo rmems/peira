@@ -163,6 +163,14 @@ and `euthymia-comparison.md` under the requested output directory.
 uv run --frozen python scripts/report_euthymia.py --input tests/fixtures/euthymia_arms.json --output-dir reports/euthymia
 ```
 
+Use distinct regular files for the archive and both outputs. A writer
+reserves `.euthymia-comparison.pending` in the output directory. An overlapping
+writer exits with status 1 and can retry after the first finishes. Read both
+files after a successful run, since each replacement is a separate operation.
+On interruption during publication, the writer restores the previous pair.
+If recovery fails or a process is killed, inspect the pending directory for
+backups and reconcile the outputs before clearing the reservation.
+
 A `peira.euthymia-arms.v1` archive has `input_provenance: fixture` and an
 `arms` object containing `base` with `fine_tuned`, `teacher` with `student`,
 or both complete pairs. Each arm wraps the unmodified

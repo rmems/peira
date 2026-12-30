@@ -5,8 +5,8 @@ import argparse
 import sys
 from itertools import combinations
 from pathlib import Path
-from shutil import copy2
-from tempfile import TemporaryDirectory
+from shutil import copy2, rmtree
+from tempfile import mkdtemp
 
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
@@ -89,31 +89,53 @@ def _require_distinct_paths(*paths: Path) -> None:
             raise ValueError("report files must be distinct")
 
 
-def _write_pair(report: dict, json_path: Path, markdown_path: Path) -> None:
-    for path in (json_path, markdown_path):
-        if path.exists() and not path.is_file():
-            raise ValueError("report destination must be a file")
-    json_path.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=json_path.parent) as staging:
-        staged_json = Path(staging) / json_path.name
-        staged_markdown = Path(staging) / markdown_path.name
-        write_json(staged_json, report)
-        staged_markdown.write_text(_markdown(report), encoding="utf-8", newline="\n")
+def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None:
+    for path in outputs:
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError("report destination must be a regular file")
+        if path.exists():
+            copy2(path, staging / f"previous-{path.name}")
+    json_path, markdown_path = outputs
+    write_json(staging / json_path.name, report)
+    (staging / markdown_path.name).write_text(
+        _markdown(report), encoding="utf-8", newline="\n"
+    )
 
-        # The two replacements are separate operations. Keep the old JSON
-        # until the matching Markdown is in place.
-        previous = Path(staging) / "previous.json"
-        if json_path.exists():
-            copy2(json_path, previous)
-        staged_json.replace(json_path)
-        try:
-            staged_markdown.replace(markdown_path)
-        except OSError:
-            if previous.exists():
-                previous.replace(json_path)
-            else:
-                json_path.unlink(missing_ok=True)
-            raise
+
+def _restore_pair(staging: Path, outputs: tuple[Path, Path]) -> None:
+    for path in outputs:
+        # A signal can arrive after replace() but before the next Python line.
+        # The staged name disappears exactly when the replacement succeeds.
+        if (staging / path.name).exists():
+            continue
+        previous = staging / f"previous-{path.name}"
+        if previous.exists():
+            previous.replace(path)
+        else:
+            path.unlink(missing_ok=True)
+
+
+def _write_pair(report: dict, json_path: Path, markdown_path: Path) -> None:
+    outputs = (json_path, markdown_path)
+    # Exclusive creation serializes publishers, including separate CLI processes.
+    pending = json_path.parent / ".euthymia-comparison.pending"
+    pending.mkdir(parents=True)
+    staging = None
+    installing = False
+    try:
+        staging = Path(mkdtemp(dir=pending))
+        _stage_pair(report, staging, outputs)
+        installing = True
+        for path in outputs:
+            (staging / path.name).replace(path)
+        installing = False
+    finally:
+        if staging is not None:
+            if installing:
+                # Leave backups and the writer guard in place if recovery fails.
+                _restore_pair(staging, outputs)
+            rmtree(staging)
+        pending.rmdir()
 
 
 def main(argv: list[str] | None = None) -> int:

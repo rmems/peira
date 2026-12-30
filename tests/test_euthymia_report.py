@@ -293,6 +293,94 @@ def test_markdown_failure_preserves_previous_reports(tmp_path, monkeypatch, fail
     assert markdown.read_bytes() == b"previous Markdown"
 
 
+@pytest.mark.parametrize("extension", ["json", "md"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_interrupt_after_replacement_rolls_back_pair(
+    tmp_path, monkeypatch, extension, existing
+):
+    previous = {}
+    if existing:
+        for suffix in ("json", "md"):
+            name = f"euthymia-comparison.{suffix}"
+            previous[name] = f"previous {suffix}".encode()
+            (tmp_path / name).write_bytes(previous[name])
+    replace = Path.replace
+
+    def interrupt_publication(path, target):
+        result = replace(path, target)
+        if path.name == f"euthymia-comparison.{extension}":
+            raise KeyboardInterrupt
+        return result
+
+    monkeypatch.setattr(Path, "replace", interrupt_publication)
+    with pytest.raises(KeyboardInterrupt):
+        _render(tmp_path, ARCHIVE)
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == previous
+
+
+def test_overlapping_writer_cannot_split_pair(tmp_path, archive, monkeypatch):
+    expected = _render(tmp_path / "expected", ARCHIVE)
+    del archive["arms"]["teacher"], archive["arms"]["student"]
+    second = tmp_path / "single-pair.json"
+    second.write_text(json.dumps(archive), encoding="utf-8")
+    output = tmp_path / "shared"
+    replace = Path.replace
+    results = []
+
+    def interleave(path, target):
+        if path.name == "euthymia-comparison.md":
+            # Pause the first writer between the two installs.
+            monkeypatch.setattr(Path, "replace", replace)
+            results.append(main(["--input", str(second), "--output-dir", str(output)]))
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", interleave)
+    assert _render(output, ARCHIVE) == expected
+    assert results == [1]
+    assert _render(output, second) != expected
+
+
+def test_failed_rollback_retains_backup_and_blocks_retry(tmp_path, monkeypatch):
+    report = tmp_path / "euthymia-comparison.json"
+    report.write_bytes(b"previous JSON")
+    replace = Path.replace
+
+    def fail_publish_and_restore(path, target):
+        if path.name != report.name:
+            raise OSError("simulated failure")
+        return replace(path, target)
+
+    args = ["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", fail_publish_and_restore)
+        assert main(args) == 1
+    assert main(args) == 1
+    pending = tmp_path / ".euthymia-comparison.pending"
+    (backup,) = pending.glob("*/previous-euthymia-comparison.json")
+    assert backup.read_bytes() == b"previous JSON"
+
+
+@pytest.mark.parametrize("dangling", [True, False])
+def test_report_link_is_preserved(tmp_path, dangling):
+    target = tmp_path / "prior.json"
+    link = tmp_path / "euthymia-comparison.json"
+    if not dangling:
+        target.write_bytes(b"previous JSON")
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows symlink creation unavailable")
+        raise
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert link.is_symlink() and link.resolve() == target.resolve()
+    if dangling:
+        assert not target.exists()
+    else:
+        assert target.read_bytes() == b"previous JSON"
+    assert not (tmp_path / "euthymia-comparison.md").exists()
+
+
 @pytest.mark.parametrize("alias", ["input", "json"])
 def test_report_rejects_hard_link_aliases_before_writing(tmp_path, alias):
     source = tmp_path / "archive.json"
