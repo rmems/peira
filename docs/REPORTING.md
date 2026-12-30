@@ -180,6 +180,10 @@ settings SHA-256. The example uses synthetic pins. The report checks
 declared pins for consistency without fetching or authenticating artifacts.
 Keep the scorer's full JSON precision for `pass_rate`. The loader checks
 that value against the count of passed tasks divided by the task count.
+Peira's JSON round trip preserves the scorer's float. For example, five
+passes in seven tasks yield `0.7142857142857143`. Rounding to 15 decimal
+places changes it to `0.714285714285714`. Exact comparison catches that
+drift, even when both values would clear the same threshold.
 
 All arms must match on suite and decoding digests, pass threshold, unique
 task-ID hashes, primary competencies, v3 scorer bindings and applicable

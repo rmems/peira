@@ -1,5 +1,6 @@
 """Offline replay of invented v3 verdicts. No model or external grader."""
 
+import errno
 import hashlib
 import json
 import tempfile
@@ -266,11 +267,12 @@ def test_archive_cannot_be_overwritten_by_report(tmp_path):
     assert source.read_bytes() == ARCHIVE.read_bytes()
 
 
-def test_invalid_markdown_destination_preserves_existing_json(tmp_path):
+def test_invalid_markdown_destination_preserves_existing_json(tmp_path, capsys):
     report = tmp_path / "euthymia-comparison.json"
     report.write_bytes(b"previous JSON")
     (tmp_path / "euthymia-comparison.md").mkdir()
     assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert capsys.readouterr().err == "Cannot write Euthymia comparison.\n"
     assert report.read_bytes() == b"previous JSON"
 
 
@@ -366,6 +368,44 @@ def test_interrupted_setup_allows_retry(tmp_path, monkeypatch, step):
     _render(tmp_path, ARCHIVE)
 
 
+def test_invalid_archive_with_another_writer_pending(tmp_path, archive, capsys):
+    pending = tmp_path / ".euthymia-comparison.pending"
+    pending.mkdir()
+    archive["arms"]["base"]["run"]["pass_rate"] = 0.2
+    source = tmp_path / "invalid.json"
+    source.write_text(json.dumps(archive), encoding="utf-8")
+
+    assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 1
+    assert capsys.readouterr().err == "Cannot read or validate Euthymia archive.\n"
+    assert pending.is_dir()
+
+
+def test_pass_rate_requires_unrounded_scorer_value(tmp_path, archive):
+    run = archive["arms"]["base"]["run"]
+    rate = sum(row["passed"] for row in run["tasks"]) / len(run["tasks"])
+    assert run["pass_rate"] == rate == 2 / 3
+    run["pass_rate"] = round(rate, 15)
+    source = tmp_path / "rounded.json"
+    source.write_text(json.dumps(archive), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid or incompatible"):
+        load_comparison(source)
+
+
+@pytest.mark.parametrize("code", [errno.EEXIST, errno.ENOTEMPTY])
+def test_collision_reported_after_other_writer_releases(
+    tmp_path, monkeypatch, capsys, code
+):
+    def collision(path, target):
+        # A competing writer released its reservation before the exception was handled.
+        raise OSError(code, MARKER)
+
+    monkeypatch.setattr(Path, "rename", collision)
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    error = capsys.readouterr().err
+    assert "Publication pending" in error and MARKER not in error
+    assert not list(tmp_path.iterdir())
+
+
 def test_failed_rollback_retains_backup_and_blocks_retry(tmp_path, monkeypatch, capsys):
     report = tmp_path / "euthymia-comparison.json"
     report.write_bytes(b"previous JSON")
@@ -380,6 +420,7 @@ def test_failed_rollback_retains_backup_and_blocks_retry(tmp_path, monkeypatch, 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "replace", fail_publish_and_restore)
         assert main(args) == 1
+    assert "Recovery required" in capsys.readouterr().err
     assert main(args) == 1
     pending = tmp_path / ".euthymia-comparison.pending"
     assert "inspect .euthymia-comparison.pending" in capsys.readouterr().err

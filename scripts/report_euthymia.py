@@ -2,6 +2,7 @@
 """Compare archived fictional Euthymia runs offline."""
 
 import argparse
+import errno
 import sys
 from itertools import combinations
 from pathlib import Path
@@ -16,6 +17,14 @@ from benchmarks.euthymia_report import load_comparison  # noqa: E402
 from peira.jsonio import write_json  # noqa: E402
 
 _PENDING = ".euthymia-comparison.pending"
+
+
+class _PublicationPending(OSError):
+    """A reservation already existed when this writer tried to acquire it."""
+
+
+class _RecoveryRequired(OSError):
+    """This writer could not roll back or release its own reservation."""
 
 
 def _rating(mean: float | None, denominator: int) -> str:
@@ -117,6 +126,18 @@ def _restore_pair(staging: Path, outputs: tuple[Path, Path]) -> None:
             path.unlink(missing_ok=True)
 
 
+def _reserve(claim: Path, pending: Path) -> None:
+    if pending.exists():
+        raise _PublicationPending
+    try:
+        claim.rename(pending)
+    except OSError as exc:
+        # Another writer can win the race between the check and rename.
+        if exc.errno in (errno.EEXIST, errno.ENOTEMPTY):
+            raise _PublicationPending from exc
+        raise
+
+
 def _write_pair(report: dict, json_path: Path, markdown_path: Path) -> None:
     outputs = (json_path, markdown_path)
     pending = json_path.parent / _PENDING
@@ -128,22 +149,22 @@ def _write_pair(report: dict, json_path: Path, markdown_path: Path) -> None:
         staging = pending / Path(mkdtemp(dir=claim)).name
         installing = False
         try:
-            if pending.exists():
-                raise FileExistsError("report publication pending")
-            claim.rename(pending)
+            _reserve(claim, pending)
             _stage_pair(report, staging, outputs)
             installing = True
             for path in outputs:
                 (staging / path.name).replace(path)
             installing = False
         finally:
-            if installing:
-                # Failed recovery leaves the reservation and backups intact.
-                _restore_pair(staging, outputs)
-            # The private name disappears only if this writer acquired the
-            # reservation, even if interrupted as rename returned.
-            if not claim.exists():
-                pending.rename(claim)
+            try:
+                if installing:
+                    _restore_pair(staging, outputs)
+                # The private name disappears only if this writer acquired
+                # the reservation, even if interrupted as rename returned.
+                if not claim.exists():
+                    pending.rename(claim)
+            except OSError as exc:
+                raise _RecoveryRequired from exc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -152,20 +173,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
+        report = load_comparison(args.input)
+    except (ValueError, OSError):
+        print("Cannot read or validate Euthymia archive.", file=sys.stderr)
+        return 1
+    try:
         json_path = args.output_dir / "euthymia-comparison.json"
         markdown_path = args.output_dir / "euthymia-comparison.md"
         _require_distinct_paths(args.input, json_path, markdown_path)
-        report = load_comparison(args.input)
         _write_pair(report, json_path, markdown_path)
+    except _PublicationPending:
+        print(
+            f"Publication pending. Retry after the writer finishes or inspect "
+            f"{_PENDING} for recovery if no writer is active.",
+            file=sys.stderr,
+        )
+        return 1
+    except _RecoveryRequired:
+        print(
+            f"Recovery required. Inspect {_PENDING} before retrying.", file=sys.stderr
+        )
+        return 1
     except (ValueError, OSError):
-        if (args.output_dir / _PENDING).exists():
-            print(
-                f"Publication pending. Retry after the writer finishes or inspect "
-                f"{_PENDING} for recovery if no writer is active.",
-                file=sys.stderr,
-            )
-        else:
-            print("Cannot validate or write Euthymia comparison.", file=sys.stderr)
+        print("Cannot write Euthymia comparison.", file=sys.stderr)
         return 1
     return 0
 
