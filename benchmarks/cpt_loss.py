@@ -6,8 +6,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from benchmarks.cases import TaskKind
-from benchmarks.eval_suite import DatasetRelease, EvalSuite
+from benchmarks.cases import DatasetCaseError, TaskKind, validate_case_batch
+from benchmarks.eval_suite import DatasetRelease, EvalSuite, SuiteTask
 from benchmarks.scorers import ScorerError
 
 CPT_LOSS_ID = "cpt-loss-v1"
@@ -65,14 +65,7 @@ class _Evidence(_DocumentPin):
     scored_tokens: int = Field(gt=0)
 
 
-def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
-    """Score one CPT corpus in suite order, with evidence keyed by example ID.
-
-    Each perplexity case pins policy and position counts in metadata.cpt_loss.
-    Each evidence row records that same policy and all three position counts.
-    Masked and padding counts are disjoint. The producer must sum NLL in nats
-    over scored next tokens only. No prompt or target text enters the metric.
-    """
+def _validate_document_ids(suite: EvalSuite, evidence: Mapping[str, dict]) -> str:
     if not suite.tasks:
         raise ScorerError(
             "CPT suite requires at least one task",
@@ -81,7 +74,17 @@ def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
             observed=0,
         )
     dataset = suite.tasks[0].case.dataset
-    ids = [task.case.example_id for task in suite.tasks]
+    try:
+        cases = validate_case_batch(task.case for task in suite.tasks)
+    except DatasetCaseError as exc:
+        raise ScorerError(
+            "duplicate CPT example ID",
+            dataset=exc.dataset,
+            example_id=exc.example_id,
+            expected=exc.expected,
+            observed=exc.observed,
+        ) from exc
+    ids = [case.example_id for case in cases]
     if not isinstance(evidence, Mapping) or set(evidence) != set(ids):
         raise ScorerError(
             "CPT evidence must match the suite document IDs",
@@ -92,41 +95,86 @@ def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
             if isinstance(evidence, Mapping)
             else type(evidence).__name__,
         )
+    return dataset
 
+
+def _read_document(
+    task: SuiteTask, dataset: str, evidence: Mapping[str, dict]
+) -> tuple[_DocumentPin, _Evidence]:
+    case = task.case
+    identity = {"dataset": case.dataset, "example_id": case.example_id}
     required = (CPT_LOSS_ID, TaskKind.PERPLEXITY, "held-out", dataset)
+    binding = (task.scorer_id, case.task, case.split, case.dataset)
+    if binding != required:
+        raise ScorerError(
+            "incompatible CPT task", **identity, expected=required, observed=binding
+        )
+    try:
+        pin = _DocumentPin.model_validate(case.metadata.get("cpt_loss"))
+    except ValidationError as exc:
+        raise ScorerError(
+            "invalid CPT pin",
+            **identity,
+            expected="complete policy and at least one scored next token",
+            observed=exc.errors(
+                include_input=False, include_url=False, include_context=False
+            ),
+        ) from None
+    try:
+        row = _Evidence.model_validate(evidence[case.example_id])
+    except ValidationError as exc:
+        raise ScorerError(
+            "invalid CPT evidence",
+            **identity,
+            expected="complete policy, release, finite nonnegative NLL and valid counts",
+            observed=exc.errors(
+                include_input=False, include_url=False, include_context=False
+            ),
+        ) from None
+    return pin, row
+
+
+def _aggregate(
+    dataset: str, release: DatasetRelease, policy: _Policy, documents: list[dict]
+) -> dict:
+    denominator = sum(doc["scored_tokens"] for doc in documents)
+    try:
+        total_nll = math.fsum(doc["summed_nll"] for doc in documents)
+        loss = total_nll / denominator
+    except OverflowError as exc:
+        raise ScorerError(
+            "CPT totals out of range",
+            dataset=dataset,
+            example_id="corpus",
+            expected="finite totals",
+            observed=str(exc),
+        ) from exc
+    return {
+        "scorer_id": CPT_LOSS_ID,
+        "dataset_release": release.model_dump(),
+        "policy": policy.model_dump(),
+        "documents": documents,
+        "total_nll": total_nll,
+        "denominator": denominator,
+        "loss": loss,
+    }
+
+
+def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
+    """Score one CPT corpus in suite order, with evidence keyed by example ID.
+
+    Each perplexity case pins policy and position counts in metadata.cpt_loss.
+    Each evidence row records that same policy and all three position counts.
+    Masked and padding counts are disjoint. The producer must sum NLL in nats
+    over scored next tokens only. No prompt or target text enters the metric.
+    """
+    dataset = _validate_document_ids(suite, evidence)
     policy = None
     documents = []
     for task in suite.tasks:
         case = task.case
         identity = {"dataset": case.dataset, "example_id": case.example_id}
-        binding = (task.scorer_id, case.task, case.split, case.dataset)
-        if binding != required:
-            raise ScorerError(
-                "incompatible CPT task", **identity, expected=required, observed=binding
-            )
-        try:
-            pin = _DocumentPin.model_validate(case.metadata.get("cpt_loss"))
-        except ValidationError as exc:
-            raise ScorerError(
-                "invalid CPT pin",
-                **identity,
-                expected="complete policy and at least one scored next token",
-                observed=exc.errors(
-                    include_input=False, include_url=False, include_context=False
-                ),
-            ) from None
-        try:
-            row = _Evidence.model_validate(evidence[case.example_id])
-        except ValidationError as exc:
-            raise ScorerError(
-                "invalid CPT evidence",
-                **identity,
-                expected="complete policy, release, finite nonnegative NLL and valid counts",
-                observed=exc.errors(
-                    include_input=False, include_url=False, include_context=False
-                ),
-            ) from None
-
+        pin, row = _read_document(task, dataset, evidence)
         if policy is None:
             policy = pin.policy
         for field, expected, observed in (
@@ -152,25 +200,4 @@ def score_cpt_loss(suite: EvalSuite, evidence: Mapping[str, dict]) -> dict:
                 "scored_tokens": row.scored_tokens,
             }
         )
-
-    denominator = sum(doc["scored_tokens"] for doc in documents)
-    try:
-        total_nll = math.fsum(doc["summed_nll"] for doc in documents)
-        loss = total_nll / denominator
-    except OverflowError as exc:
-        raise ScorerError(
-            "CPT totals out of range",
-            dataset=dataset,
-            example_id="corpus",
-            expected="finite totals",
-            observed=str(exc),
-        ) from exc
-    return {
-        "scorer_id": CPT_LOSS_ID,
-        "dataset_release": suite.dataset_release.model_dump(),
-        "policy": policy.model_dump(),
-        "documents": documents,
-        "total_nll": total_nll,
-        "denominator": denominator,
-        "loss": loss,
-    }
+    return _aggregate(dataset, suite.dataset_release, policy, documents)

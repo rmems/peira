@@ -137,14 +137,16 @@ def test_invalid_policy_even_when_matching(suite, evidence, key, value):
 @pytest.mark.parametrize("field", ["summed_nll", "scored_tokens"])
 def test_invalid_evidence(suite, evidence, field, value):
     evidence["toy:short"][field] = value
-    with pytest.raises(ScorerError) as error:
+    with pytest.raises(ScorerError, match="invalid CPT evidence") as error:
         score(suite, evidence)
     assert error.value.dataset == "toy-cpt"
     assert error.value.example_id == "toy:short"
     assert error.value.expected and error.value.observed
 
 
-@pytest.mark.parametrize(("masked", "padding", "positions"), [(2, 1, 5), (1, 3, 6)])
+@pytest.mark.parametrize(
+    ("masked", "padding", "positions"), [(2, 1, 5), (1, 3, 6), (2, 2, 6)]
+)
 def test_stale_evidence_with_same_denominator(
     suite, evidence, masked, padding, positions
 ):
@@ -154,6 +156,13 @@ def test_stale_evidence_with_same_denominator(
     )
     with pytest.raises(ScorerError, match="incompatible CPT position counts") as error:
         score(suite, evidence)
+    assert error.value.example_id == "toy:short"
+
+
+def test_duplicate_suite_id_cannot_reuse_evidence(suite, evidence):
+    repeated = suite.model_copy(update={"tasks": (*suite.tasks, suite.tasks[0])})
+    with pytest.raises(ScorerError, match="duplicate") as error:
+        score(repeated, evidence)
     assert error.value.example_id == "toy:short"
 
 
