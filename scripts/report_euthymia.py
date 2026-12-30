@@ -172,15 +172,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     args = parser.parse_args(argv)
+    json_path = args.output_dir / "euthymia-comparison.json"
+    markdown_path = args.output_dir / "euthymia-comparison.md"
     try:
+        _require_distinct_paths(args.input, json_path, markdown_path)
+        if not args.input.is_file():
+            raise ValueError("archive must be a regular file")
         report = load_comparison(args.input)
     except (ValueError, OSError):
         print("Cannot read or validate Euthymia archive.", file=sys.stderr)
         return 1
     try:
-        json_path = args.output_dir / "euthymia-comparison.json"
-        markdown_path = args.output_dir / "euthymia-comparison.md"
-        _require_distinct_paths(args.input, json_path, markdown_path)
         _write_pair(report, json_path, markdown_path)
     except _PublicationPending:
         print(

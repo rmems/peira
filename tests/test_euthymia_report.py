@@ -260,11 +260,22 @@ def test_frozen_membership_required_across_all_arms(tmp_path, archive, defect):
         load_comparison(source)
 
 
-def test_archive_cannot_be_overwritten_by_report(tmp_path):
+def test_archive_cannot_be_overwritten_by_report(tmp_path, monkeypatch):
     source = tmp_path / "euthymia-comparison.json"
     source.write_bytes(ARCHIVE.read_bytes())
+    monkeypatch.setattr(
+        "scripts.report_euthymia.load_comparison", lambda _: pytest.fail("read alias")
+    )
     assert main(["--input", str(source), "--output-dir", str(tmp_path)]) == 1
     assert source.read_bytes() == ARCHIVE.read_bytes()
+
+
+def test_non_file_archive_rejected_before_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "scripts.report_euthymia.load_comparison",
+        lambda _: pytest.fail("read non-file"),
+    )
+    assert main(["--input", str(tmp_path), "--output-dir", str(tmp_path)]) == 1
 
 
 def test_invalid_markdown_destination_preserves_existing_json(tmp_path, capsys):
