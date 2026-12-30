@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from benchmarks.cases import (
-    REPO_ROOT,
     DatasetCase,
     DatasetCaseError,
     FamilySpec,
@@ -14,6 +13,7 @@ from benchmarks.cases import (
     resolve_example_id,
     validate_case_batch,
 )
+from benchmarks.dataset_support import REPO_ROOT
 from benchmarks.datasets import DatasetSpec, JsonlDatasetLoader, LoadedDataset
 
 

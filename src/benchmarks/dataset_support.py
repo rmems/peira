@@ -23,7 +23,8 @@ from benchmarks.dataset_types import (
 )
 from benchmarks.dataset_validation import validate_loaded
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = PACKAGE_ROOT.parent if PACKAGE_ROOT.name == "src" else PACKAGE_ROOT
 ROW_MAPPERS: dict[str, Callable[[dict[str, Any]], DatasetRecord | None]] = {}
 
 Prefer = Literal["auto", "jsonl", "hf"]

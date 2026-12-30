@@ -44,7 +44,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
-          version: "0.6.x"
+          version: "0.13.1"
           enable-cache: true
 
       - name: Set up Python
@@ -63,3 +63,24 @@ jobs:
 
       - name: Smoke benchmark --help
         run: uv run python scripts/run_smoke_benchmark.py --help
+
+  installed-wheel:
+    name: Installed wheel (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.15.3", "3.14.8"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.1"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Check installed wheel
+        run: bash scripts/check_installed_wheel.sh

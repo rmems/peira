@@ -2,14 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from benchmarks.datasets import DatasetRecord, LoadedDataset
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class TaskKind(str, Enum):

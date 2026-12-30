@@ -70,7 +70,7 @@ through `load_evidence`, which runs the `_MIGRATIONS` chain; their former
 throughput/latency/VRAM become `preset`, other values `mock_computed`, failed
 rows stay unavailable. These readers preserve existing evidence archives.
 
-Mock speed/VRAM presets live only in `benchmarks/fixture_presets.py`
+Mock speed/VRAM presets live only in `src/benchmarks/fixture_presets.py`
 (`mock_performance` refuses any non-mock execution kind). `QuantizationProfile`
 `speed_tps`/`vram_gb` are optional fixture overrides.
 

@@ -63,7 +63,7 @@ The empty row derives its hardware fields from `SystemSnapshot`.
 
 ### D12 · `metrics_to_row` is a dead passthrough · *open*
 
-`benchmarks/reporting.py:35` — `row = asdict(metrics); return row`. Adds a name
+`src/benchmarks/reporting.py:35` — `row = asdict(metrics); return row`. Adds a name
 and an import edge, nothing else. Inline it or give it a reason to exist.
 
 ### D13 · No issue templates or contributing guide · *open — [issue #18](https://github.com/rmems/peira/issues/18)*

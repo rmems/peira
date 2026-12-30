@@ -23,8 +23,8 @@ if [ "$(id -u)" -ne 0 ]; then
   SUDO="sudo"
 fi
 
-# Match CI (.github/workflows/ci.yml setup-uv version: "0.6.x").
-UV_VERSION="${UV_VERSION:-0.6.17}"
+# Match CI (.github/workflows/ci.yml setup-uv version: "0.13.1").
+UV_VERSION="${UV_VERSION:-0.13.1}"
 
 # Install apt packages that are not already present.
 apt_install() {
@@ -45,10 +45,10 @@ apt_install curl ca-certificates
 
 # --- Python (uv) ---
 export PATH="$HOME/.local/bin:$PATH"
-if ! command -v uv >/dev/null 2>&1; then
+if [ "$(uv --version 2>/dev/null | cut -d ' ' -f 2)" != "$UV_VERSION" ]; then
   installer="$(mktemp)"
-  curl -LsSf -o "$installer" https://astral.sh/uv/install.sh
-  UV_VERSION="$UV_VERSION" sh "$installer"
+  curl -LsSf -o "$installer" "https://astral.sh/uv/$UV_VERSION/install.sh"
+  sh "$installer"
   rm -f "$installer"
   if ! command -v uv >/dev/null 2>&1; then
     echo "Error: uv installation failed" >&2
