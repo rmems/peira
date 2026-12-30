@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 
+from benchmarks.cpt_loss import CPT_LOSS_ID, score_cpt_loss
 from benchmarks.euthymia import (
     CRITICAL_FAILURE_ID,
     RUBRIC_ID,
@@ -23,6 +24,7 @@ _SCORERS = MappingProxyType(
         "cloze-v1": score_cloze,
         "exact-match-math-v1": score_exact_match_math,
         "perplexity-v1": score_perplexity,
+        CPT_LOSS_ID: score_cpt_loss,
         RUBRIC_ID: score_rubric,
         CRITICAL_FAILURE_ID: score_critical_failure,
     }
