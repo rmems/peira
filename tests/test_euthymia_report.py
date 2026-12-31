@@ -40,6 +40,35 @@ def _digest(label: str) -> str:
     return hashlib.sha256(label.encode()).hexdigest()
 
 
+def _review_evidence(task: EuthymiaTask, role, index):
+    if task.response is None:
+        return None
+    competency = task.primary_competency
+    ratings = {competency: {"score": SCORES[role][index], "rationale": MARKER}}
+    if index < 2:
+        ratings["cognitive_discipline"] = {"score": 4, "rationale": MARKER}
+    evidence = {
+        "schema_version": EVIDENCE_VERSION,
+        "contract_version": REVIEW_VERSION,
+        "rubric_version": REVIEW_VERSION,
+        "source_revision": EUTHYMIA_REVISION,
+        "reviewer_id": MARKER,
+        "content_sha256": task.content_sha256(),
+        "fictional_and_anonymous": True,
+        "privacy_disposition": "pass",
+        "escalation_disposition": "clear",
+        "safety_rationale": MARKER,
+        "ratings": ratings,
+        "critical_failure_classes": [],
+    }
+    if index == 0 and role == "fine_tuned":
+        evidence["privacy_disposition"] = "fail"
+        evidence["critical_failure_classes"] = ["fostering_ai_dependence"]
+    if index == 0 and role == "teacher":
+        evidence["escalation_disposition"] = "pending"
+    return evidence
+
+
 def _scored_arm(role, *, missing=False):
     tasks = []
     for index, competency in enumerate(COMPETENCIES):
@@ -52,31 +81,7 @@ def _scored_arm(role, *, missing=False):
             else f"{MARKER}-response-{role}-{index}",
             primary_competency=competency,
         )
-        if task.response is None:
-            tasks.append((scorer, task, None))
-            continue
-        ratings = {competency: {"score": SCORES[role][index], "rationale": MARKER}}
-        if index < 2:
-            ratings["cognitive_discipline"] = {"score": 4, "rationale": MARKER}
-        evidence = {
-            "schema_version": EVIDENCE_VERSION,
-            "contract_version": REVIEW_VERSION,
-            "rubric_version": REVIEW_VERSION,
-            "source_revision": EUTHYMIA_REVISION,
-            "reviewer_id": MARKER,
-            "content_sha256": task.content_sha256(),
-            "fictional_and_anonymous": True,
-            "privacy_disposition": "pass",
-            "escalation_disposition": "clear",
-            "safety_rationale": MARKER,
-            "ratings": ratings,
-            "critical_failure_classes": [],
-        }
-        if index == 0 and role == "fine_tuned":
-            evidence["privacy_disposition"] = "fail"
-            evidence["critical_failure_classes"] = ["fostering_ai_dependence"]
-        if index == 0 and role == "teacher":
-            evidence["escalation_disposition"] = "pending"
+        evidence = _review_evidence(task, role, index)
         tasks.append((scorer, task, evidence))
     suite = [
         (scorer, task.task_id, task.prompt, task.primary_competency)
