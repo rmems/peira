@@ -122,6 +122,8 @@ def test_replay_matches_registry_and_is_deterministic(tmp_path, archive):
     reordered.write_text(json.dumps(archive), encoding="utf-8")
     assert _render(tmp_path / "replayed", reordered) == (raw, markdown)
 
+    assert b"\n" in raw and b"\r" not in raw
+    assert b"\n" in markdown and b"\r" not in markdown
     report = json.loads(raw)
     text = markdown.decode()
     assert MARKER.encode() not in raw + markdown
@@ -380,21 +382,55 @@ def test_windows_refresh_and_rollback_preserve_access(tmp_path, monkeypatch, int
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows file security")
+@pytest.mark.parametrize("extension", ["json", "md"])
+def test_windows_encrypted_report_refuses_pair_before_copy(
+    tmp_path, monkeypatch, capsys, extension
+):
+    from types import SimpleNamespace
+
+    expected = _render(tmp_path, ARCHIVE)
+    protected = tmp_path / f"euthymia-comparison.{extension}"
+    lstat = Path.lstat
+    inspected = []
+
+    def encrypted_info(path):
+        info = lstat(path)
+        if path == protected:
+            inspected.append(path)
+            return SimpleNamespace(
+                st_mode=info.st_mode,
+                st_file_attributes=info.st_file_attributes
+                | stat.FILE_ATTRIBUTE_ENCRYPTED,
+            )
+        return info
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "lstat", encrypted_info)
+        patch.setattr("scripts.report_euthymia.copy2", lambda *_: pytest.fail("copied"))
+        patch.setattr(Path, "replace", lambda *_: pytest.fail("published"))
+        assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert inspected and "empty private" in capsys.readouterr().err
+    for ext, data in zip(("json", "md"), expected, strict=True):
+        assert (tmp_path / f"euthymia-comparison.{ext}").read_bytes() == data
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file security")
 @pytest.mark.parametrize("failure", ["backup", "replacement", "unavailable"])
 def test_windows_unverified_access_refuses_pair(tmp_path, monkeypatch, capsys, failure):
     import ctypes
     from scripts import report_euthymia
 
     expected = _render(tmp_path, ARCHIVE)
-    read = report_euthymia._windows_access
+    injected = []
     name = "euthymia-comparison.md"
     if failure == "backup":
         name = "previous-" + name
 
     def changed_after_write(path):
         if path.parent != tmp_path and path.name == name and path.stat().st_size:
+            injected.append(path.name)
             return b"changed"
-        return read(path)
+        return b"matching"
 
     if failure == "unavailable":
         monkeypatch.delattr(ctypes, "WinDLL")
@@ -403,6 +439,8 @@ def test_windows_unverified_access_refuses_pair(tmp_path, monkeypatch, capsys, f
     monkeypatch.setattr(Path, "replace", lambda *_: pytest.fail("published too early"))
     assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
     assert "empty private" in capsys.readouterr().err
+    if failure != "unavailable":
+        assert injected == [name]
     assert (
         tuple(
             (tmp_path / f"euthymia-comparison.{ext}").read_bytes()

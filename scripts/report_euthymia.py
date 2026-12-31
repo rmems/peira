@@ -236,11 +236,15 @@ def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None
             continue
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("report destination must be a regular file")
-        previous = staging / f"previous-{path.name}"
+        # EFS encryption is independent of the Windows security descriptor.
+        # Check both originals before making even the first rollback copy.
+        if os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_ENCRYPTED:
+            raise _AccessUnverified
+        backups[path] = staging / f"previous-{path.name}"
+    for path, previous in backups.items():
         _backup_report(path, previous)
-        backups[path] = previous
     json_path, markdown_path = outputs
-    write_json(staging / json_path.name, report)
+    write_json(staging / json_path.name, report, newline="\n")
     (staging / markdown_path.name).write_text(
         _markdown(report), encoding="utf-8", newline="\n"
     )

@@ -23,13 +23,13 @@ def json_safe(value: Any) -> Any:
     return value
 
 
-def write_json(path: Path, payload: dict[str, Any]) -> None:
+def write_json(
+    path: Path, payload: dict[str, Any], *, newline: str | None = None
+) -> None:
     """Write a report as standard JSON that any conforming parser can read."""
     ensure_dir(path.parent)
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(
-            json_safe(payload), handle, indent=2, sort_keys=True, allow_nan=False
-        )
+    with path.open("w", encoding="utf-8", newline=newline) as handle:
+        json.dump(json_safe(payload), handle, indent=2, sort_keys=True, allow_nan=False)
 
 
 __all__ = ["ensure_dir", "json_safe", "write_json"]

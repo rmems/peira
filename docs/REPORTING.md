@@ -157,7 +157,7 @@ renderer continues to consume precomputed metrics only.
 
 From the checkout root, render the fictional [scored archive](../tests/fixtures/euthymia_arms.json)
 with the core environment. The command writes `euthymia-comparison.json`
-and `euthymia-comparison.md` under the requested output directory.
+and `euthymia-comparison.md` with LF line endings on every platform.
 
 ```bash
 uv run --frozen python scripts/report_euthymia.py --input tests/fixtures/euthymia_arms.json --output-dir reports/euthymia
@@ -171,7 +171,11 @@ On interruption during publication, the writer restores the previous pair.
 If recovery fails or a process is killed, inspect the pending directory for
 backups and reconcile the outputs before clearing the reservation.
 
-On Windows, refresh requires the original report, staged replacement and
+On Windows, the writer refuses to refresh either report if either existing
+file uses Encrypting File System (EFS). A matching access descriptor alone
+cannot guarantee that a replacement stays encrypted.
+
+Windows refresh requires the original report, staged replacement and
 rollback copy to have identical access descriptors, including owner, group,
 DACL and integrity label. The writer checks empty staging files before
 copying data and checks again after writing both reports. A different or
