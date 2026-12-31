@@ -4,6 +4,7 @@
 import argparse
 import errno
 import os
+import stat
 import sys
 from itertools import combinations
 from pathlib import Path
@@ -101,6 +102,41 @@ def _require_distinct_paths(*paths: Path) -> None:
             raise ValueError("report files must be distinct")
 
 
+_ACCESS_ACL = "system.posix_acl_access"
+
+
+def _access_policy(path: Path) -> tuple[int, int, int, bytes | None]:
+    info = path.stat()
+    if not hasattr(os, "getxattr"):
+        raise OSError(errno.ENOTSUP, "Cannot verify POSIX access ACL")
+    try:
+        acl = os.getxattr(path, _ACCESS_ACL)
+    except OSError as exc:
+        if exc.errno != errno.ENODATA:
+            raise
+        acl = None
+    # The group bits can describe an ACL mask instead of the owning group.
+    return info.st_uid, info.st_gid, info.st_mode & 0o777, acl
+
+
+def _preserve_access(source: Path, staged: Path) -> None:
+    expected = _access_policy(source)
+    uid, gid, mode, acl = expected
+    owner, group, _, inherited = _access_policy(staged)
+    if owner != uid:
+        raise PermissionError("Report owner differs")
+    if group != gid:
+        os.chown(staged, -1, gid)
+    if acl != inherited:
+        if acl is None:
+            os.removexattr(staged, _ACCESS_ACL)
+        else:
+            os.setxattr(staged, _ACCESS_ACL, acl)
+    staged.chmod(mode)
+    if _access_policy(staged) != expected:
+        raise PermissionError("Cannot preserve report access")
+
+
 def _backup_report(path: Path, previous: Path) -> None:
     if os.name == "posix":
         try:
@@ -108,30 +144,34 @@ def _backup_report(path: Path, previous: Path) -> None:
             previous.hardlink_to(path)
             return
         except OSError as exc:
-            if exc.errno not in (errno.EPERM, errno.ENOTSUP):
+            if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.EMLINK):
                 raise
-    # Preserve the existing fallback for filesystems without hard links.
     copy2(path, previous)
+    if os.name == "posix":
+        # A copied rollback file also needs the original access policy.
+        _preserve_access(path, previous)
 
 
 def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None:
-    modes = {}
+    backups = {}
     for path in outputs:
-        if path.is_symlink() or (path.exists() and not path.is_file()):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
             raise ValueError("report destination must be a regular file")
-        if path.exists():
-            previous = staging / f"previous-{path.name}"
-            _backup_report(path, previous)
-            if os.name == "posix":
-                # Preserve access bits without transferring special bits to new data.
-                modes[path.name] = previous.stat().st_mode & 0o777
+        previous = staging / f"previous-{path.name}"
+        _backup_report(path, previous)
+        if os.name == "posix":
+            backups[path.name] = previous
     json_path, markdown_path = outputs
     write_json(staging / json_path.name, report)
     (staging / markdown_path.name).write_text(
         _markdown(report), encoding="utf-8", newline="\n"
     )
-    for name, mode in modes.items():
-        (staging / name).chmod(mode)
+    for name, previous in backups.items():
+        _preserve_access(previous, staging / name)
 
 
 def _restore_pair(staging: Path, outputs: tuple[Path, Path]) -> None:

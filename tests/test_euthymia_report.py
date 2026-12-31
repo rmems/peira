@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import stat
+import struct
 import tempfile
 from pathlib import Path
 
@@ -312,17 +313,74 @@ def test_refresh_preserves_permissions_before_publication(tmp_path, monkeypatch,
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
-def test_refresh_without_hard_link_support(tmp_path, monkeypatch):
+@pytest.mark.parametrize("error", [errno.ENOTSUP, errno.EMLINK])
+def test_refresh_without_hard_link_support(tmp_path, monkeypatch, error):
     expected = _render(tmp_path, ARCHIVE)
     report = tmp_path / "euthymia-comparison.json"
     report.chmod(0o600)
 
     def unsupported(*args):
-        raise OSError(errno.ENOTSUP, "hard links unsupported")
+        raise OSError(error, "hard link unavailable")
 
     monkeypatch.setattr(Path, "hardlink_to", unsupported)
     assert _render(tmp_path, ARCHIVE) == expected
     assert stat.S_IMODE(report.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(not hasattr(os, "getxattr"), reason="Linux POSIX ACLs")
+def test_refresh_preserves_named_grant_and_removes_inherited_grant(tmp_path):
+    _render(tmp_path, ARCHIVE)
+    report = tmp_path / "euthymia-comparison.json"
+    markdown = tmp_path / "euthymia-comparison.md"
+
+    # Linux ACL v2: owner rw, named user r, owning group none, mask r, other none.
+    # The group mode bits show the mask, even though the group cannot read.
+    def encode_acl(owner):
+        entries = [(1, owner, -1), (2, 4, 59321), (4, 0, -1), (16, 4, -1), (32, 0, -1)]
+        return struct.pack("<I", 2) + b"".join(struct.pack("<HHi", *e) for e in entries)
+
+    acl = encode_acl(6)
+    access = "system.posix_acl_access"
+    os.setxattr(report, access, acl)
+    markdown.chmod(0o640)
+    # Allow traversal of private staging directories created under this default.
+    os.setxattr(tmp_path, "system.posix_acl_default", encode_acl(7))
+    _render(tmp_path, ARCHIVE)
+    assert os.getxattr(report, access) == acl
+    assert stat.S_IMODE(markdown.stat().st_mode) == 0o640
+    assert access not in os.listxattr(markdown)
+
+
+@pytest.mark.skipif(not hasattr(os, "getxattr"), reason="Linux POSIX ACLs")
+@pytest.mark.parametrize("failure", ["owner", "group", "acl"])
+def test_unverified_access_blocks_both_replacements(tmp_path, monkeypatch, failure):
+    paths = [tmp_path / f"euthymia-comparison.{ext}" for ext in ("json", "md")]
+    for path in paths:
+        path.write_bytes(b"old report")
+    original_stat = Path.stat
+    original_getxattr = os.getxattr
+
+    def mismatched_stat(path, **kwargs):
+        info = original_stat(path, **kwargs)
+        if path.name == paths[1].name and path.parent != tmp_path and failure != "acl":
+            fields = list(info)
+            fields[stat.ST_UID if failure == "owner" else stat.ST_GID] += 1
+            return os.stat_result(fields)
+        return info
+
+    def getxattr(path, *args, **kwargs):
+        if failure == "acl" and path.name == paths[1].name and path.parent != tmp_path:
+            raise PermissionError
+        return original_getxattr(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", mismatched_stat)
+    monkeypatch.setattr(os, "getxattr", getxattr)
+    # Simulate a filesystem silently ignoring the requested group.
+    monkeypatch.setattr(os, "chown", lambda *args: None)
+    monkeypatch.setattr(Path, "replace", lambda *_: pytest.fail("published too early"))
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert all(path.read_bytes() == b"old report" for path in paths)
+    assert set(tmp_path.iterdir()) == set(paths)
 
 
 @pytest.mark.parametrize("failure", ["stage", "replace"])
