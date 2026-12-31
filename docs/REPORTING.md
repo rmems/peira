@@ -171,6 +171,15 @@ On interruption during publication, the writer restores the previous pair.
 If recovery fails or a process is killed, inspect the pending directory for
 backups and reconcile the outputs before clearing the reservation.
 
+On Windows, refresh requires the original report, staged replacement and
+rollback copy to have identical access descriptors, including owner, group,
+DACL and integrity label. The writer checks empty staging files before
+copying data and checks again after writing both reports. A different or
+unreadable descriptor stops the refresh before either replacement. For
+example, refresh can refuse a file with explicit permissions that differ
+from those inherited in staging. Use a new, empty private output directory
+in that case. The writer does not change Windows permissions.
+
 A POSIX refresh checks both files before publication. Linux preserves each
 file's owner, group, access bits and POSIX access ACL. A Linux refresh
 requires the ACL lookup to return the ACL or confirm its absence (`ENODATA`).

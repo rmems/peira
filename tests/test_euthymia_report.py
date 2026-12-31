@@ -297,6 +297,121 @@ def test_invalid_markdown_destination_preserves_existing_json(tmp_path, capsys):
     assert report.read_bytes() == b"previous JSON"
 
 
+def _create_owner_only_report(path):
+    """Create only a new disposable file with a protected, owner-only DACL."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [
+            ("length", wintypes.DWORD),
+            ("descriptor", wintypes.LPVOID),
+            ("inherit", wintypes.BOOL),
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    descriptor = wintypes.LPVOID()
+    if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        "D:P(A;;FA;;;OW)", 1, ctypes.byref(descriptor), None
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        attrs = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
+        kernel.CreateFileW.restype = wintypes.HANDLE
+        # GENERIC_WRITE, CREATE_NEW, FILE_ATTRIBUTE_NORMAL
+        handle = kernel.CreateFileW(
+            str(path), 0x40000000, 0, ctypes.byref(attrs), 1, 128, None
+        )
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not kernel.CloseHandle(wintypes.HANDLE(handle)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.LocalFree(descriptor)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file security")
+@pytest.mark.parametrize("protected", ["json", "md"])
+def test_windows_explicit_acl_refuses_pair_before_replace(
+    tmp_path, monkeypatch, capsys, protected
+):
+    paths = [tmp_path / f"euthymia-comparison.{ext}" for ext in ("json", "md")]
+    _create_owner_only_report(tmp_path / f"euthymia-comparison.{protected}")
+    for path in paths:
+        path.write_bytes(b"old")
+    original = [path.stat() for path in paths]
+    monkeypatch.setattr(Path, "replace", lambda *_: pytest.fail("published too early"))
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert "empty private" in capsys.readouterr().err
+    assert set(tmp_path.iterdir()) == set(paths)
+    for path, info in zip(paths, original, strict=True):
+        assert os.path.samestat(info, path.stat())
+        assert path.read_bytes() == b"old"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file security")
+@pytest.mark.parametrize("interrupt", [None, "json", "md"])
+def test_windows_refresh_and_rollback_preserve_access(tmp_path, monkeypatch, interrupt):
+    from scripts.report_euthymia import _windows_access
+
+    expected = _render(tmp_path, ARCHIVE)
+    paths = [tmp_path / f"euthymia-comparison.{ext}" for ext in ("json", "md")]
+    for path in paths:
+        path.write_bytes(b"old")
+    before = [_windows_access(path) for path in paths]
+    replace = Path.replace
+
+    def interrupt_after_install(path, target):
+        result = replace(path, target)
+        if path.name == f"euthymia-comparison.{interrupt}":
+            raise KeyboardInterrupt
+        return result
+
+    if interrupt:
+        monkeypatch.setattr(Path, "replace", interrupt_after_install)
+        with pytest.raises(KeyboardInterrupt):
+            _render(tmp_path, ARCHIVE)
+        assert all(path.read_bytes() == b"old" for path in paths)
+    else:
+        assert _render(tmp_path, ARCHIVE) == expected
+    assert [_windows_access(path) for path in paths] == before
+    assert set(tmp_path.iterdir()) == set(paths)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file security")
+@pytest.mark.parametrize("failure", ["backup", "replacement", "unavailable"])
+def test_windows_unverified_access_refuses_pair(tmp_path, monkeypatch, capsys, failure):
+    import ctypes
+    from scripts import report_euthymia
+
+    expected = _render(tmp_path, ARCHIVE)
+    read = report_euthymia._windows_access
+    name = "euthymia-comparison.md"
+    if failure == "backup":
+        name = "previous-" + name
+
+    def changed_after_write(path):
+        if path.parent != tmp_path and path.name == name and path.stat().st_size:
+            return b"changed"
+        return read(path)
+
+    if failure == "unavailable":
+        monkeypatch.delattr(ctypes, "WinDLL")
+    else:
+        monkeypatch.setattr(report_euthymia, "_windows_access", changed_after_write)
+    monkeypatch.setattr(Path, "replace", lambda *_: pytest.fail("published too early"))
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert "empty private" in capsys.readouterr().err
+    assert (
+        tuple(
+            (tmp_path / f"euthymia-comparison.{ext}").read_bytes()
+            for ext in ("json", "md")
+        )
+        == expected
+    )
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
 @pytest.mark.parametrize("modes", [(0o600, 0o640), (0o200, 0o600), (0o600, 0o200)])
 def test_refresh_preserves_permissions_before_publication(tmp_path, monkeypatch, modes):

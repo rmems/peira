@@ -175,8 +175,45 @@ def _preserve_access(source: Path, staged: Path, *, rollback: bool = False) -> N
         raise PermissionError("Cannot preserve report access")
 
 
+def _windows_access(path: Path) -> bytes:
+    """Read the self-relative security descriptor without changing privileges."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        read = ctypes.WinDLL("advapi32", use_last_error=True).GetFileSecurityW
+    except (AttributeError, ImportError, OSError) as exc:
+        raise _AccessUnverified from exc
+
+    # Owner, group, DACL, integrity label, resource attributes, scope,
+    # process trust label and access filter. No privileged audit query.
+    flags = 0x07 | 0x10 | 0x20 | 0x40 | 0x80 | 0x100
+    size = wintypes.DWORD()
+    read(str(path), flags, None, 0, ctypes.byref(size))
+    if ctypes.get_last_error() != 122 or not size.value:  # ERROR_INSUFFICIENT_BUFFER
+        raise _AccessUnverified
+    buffer = ctypes.create_string_buffer(size.value)
+    if not read(str(path), flags, buffer, len(buffer), ctypes.byref(size)):
+        raise _AccessUnverified
+    return buffer.raw[: size.value]
+
+
+def _check_windows_access(path: Path, previous: Path, *, prepare: bool = False) -> None:
+    # Windows replace installs the staged file's permissions. Check both
+    # empty files before copying any data into a possibly broader ACL.
+    policy = _windows_access(path)
+    replacement = previous.parent / path.name
+    for staged in (previous, replacement):
+        if prepare:
+            staged.touch(exist_ok=False)
+        if _windows_access(staged) != policy:
+            raise _AccessUnverified
+
+
 def _backup_report(path: Path, previous: Path) -> None:
-    if os.name == "posix":
+    if os.name == "nt":
+        _check_windows_access(path, previous, prepare=True)
+    elif os.name == "posix":
         try:
             # A rollback link works even when the old report is write-only.
             previous.hardlink_to(path)
@@ -201,15 +238,17 @@ def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None
             raise ValueError("report destination must be a regular file")
         previous = staging / f"previous-{path.name}"
         _backup_report(path, previous)
-        if os.name == "posix":
-            backups[path.name] = previous
+        backups[path] = previous
     json_path, markdown_path = outputs
     write_json(staging / json_path.name, report)
     (staging / markdown_path.name).write_text(
         _markdown(report), encoding="utf-8", newline="\n"
     )
-    for name, previous in backups.items():
-        _preserve_access(previous, staging / name)
+    for path, previous in backups.items():
+        if os.name == "nt":
+            _check_windows_access(path, previous)
+        elif os.name == "posix":
+            _preserve_access(previous, staging / path.name)
 
 
 def _restore_pair(staging: Path, outputs: tuple[Path, Path]) -> None:
