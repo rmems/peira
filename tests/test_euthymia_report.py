@@ -392,12 +392,15 @@ def test_copied_rollback_preserves_special_bits_only_on_original(tmp_path, monke
     markdown.write_bytes(b"previous Markdown")
     report.chmod(0o7640)
     replace = Path.replace
+    attempts = []
 
     def limit(*args):
         raise OSError(errno.EMLINK, "link limit")
 
     def fail_second(path, target):
+        attempts.append(target)
         if target == markdown:
+            assert report.read_bytes() != b"previous JSON"
             assert stat.S_IMODE(report.stat().st_mode) == 0o640
             raise OSError("failed to install Markdown")
         return replace(path, target)
@@ -405,18 +408,29 @@ def test_copied_rollback_preserves_special_bits_only_on_original(tmp_path, monke
     monkeypatch.setattr(Path, "hardlink_to", limit)
     monkeypatch.setattr(Path, "replace", fail_second)
     assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert attempts == [report, markdown, report]
     assert report.read_bytes() == b"previous JSON"
     assert markdown.read_bytes() == b"previous Markdown"
     assert stat.S_IMODE(report.stat().st_mode) == 0o7640
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux ACL namespace")
-@pytest.mark.parametrize("error", [errno.ENOTSUP, errno.EACCES, errno.EIO, None])
-def test_linux_acl_probe(tmp_path, monkeypatch, capsys, error):
-    expected = _render(tmp_path, ARCHIVE)
-    report = tmp_path / "euthymia-comparison.json"
-    report.chmod(0o600)
-    report.write_bytes(b"old")
+@pytest.mark.parametrize(
+    ("error", "names"),
+    [
+        (errno.ENOTSUP, None),
+        (errno.ENOTSUP, []),
+        (errno.ENOTSUP, ["system.nfs4_acl"]),
+        (errno.EACCES, None),
+        (errno.EIO, None),
+        (None, None),
+    ],
+)
+def test_linux_acl_probe_fails_closed(tmp_path, monkeypatch, capsys, error, names):
+    _render(tmp_path, ARCHIVE)
+    paths = [tmp_path / f"euthymia-comparison.{ext}" for ext in ("json", "md")]
+    for path in paths:
+        path.write_bytes(b"old")
 
     def unreadable(*args):
         raise OSError(error, "ACL query failed")
@@ -425,15 +439,15 @@ def test_linux_acl_probe(tmp_path, monkeypatch, capsys, error):
         monkeypatch.delattr(os, "getxattr")
     else:
         monkeypatch.setattr(os, "getxattr", unreadable)
-    if error == errno.ENOTSUP:
-        assert _render(tmp_path, ARCHIVE) == expected
-        assert stat.S_IMODE(report.stat().st_mode) == 0o600
-        # An unsupported POSIX namespace cannot rule out a different ACL.
-        monkeypatch.setattr(os, "listxattr", lambda _: ["system.nfs4_acl"])
-        report.write_bytes(b"old")
+    # A network mount may hide server ACLs even in a successful listing.
+    monkeypatch.setattr(
+        os, "listxattr", unreadable if names is None else lambda _: names
+    )
+    monkeypatch.setattr(Path, "replace", lambda *_: pytest.fail("published too early"))
     assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
     assert "empty" in capsys.readouterr().err
-    assert report.read_bytes() == b"old"
+    assert all(path.read_bytes() == b"old" for path in paths)
+    assert set(tmp_path.iterdir()) == set(paths)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")

@@ -172,9 +172,11 @@ If recovery fails or a process is killed, inspect the pending directory for
 backups and reconcile the outputs before clearing the reservation.
 
 A POSIX refresh checks both files before publication. Linux preserves each
-file's owner, group, access bits and POSIX access ACL. An unsupported Linux
-ACL namespace permits mode-only checks when no other ACL is visible. macOS
-uses the native extended ACL lookup and supports refresh only when the
+file's owner, group, access bits and POSIX access ACL. A Linux refresh
+requires the ACL lookup to return the ACL or confirm its absence (`ENODATA`).
+An unsupported lookup (`ENOTSUP`) stops the refresh because a network
+mount can hide server-side access rules. macOS uses the native extended
+ACL lookup and supports refresh only when the
 originals and staged files have no extended ACLs. For an unverifiable policy
 or unsupported platform, use a new, empty private output directory. New
 reports omit special mode bits. Rollback preserves the originals' full modes.

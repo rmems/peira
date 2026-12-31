@@ -139,21 +139,11 @@ def _read_acl(path: Path, info: os.stat_result) -> bytes | None:
     try:
         return os.getxattr(path, _ACCESS_ACL)
     except OSError as exc:
+        # ENOTSUP only describes the client interface. A server ACL can
+        # still apply even if listxattr() returns no visible attributes.
         if exc.errno == errno.ENODATA:
             return None
-        if exc.errno != errno.ENOTSUP:
-            raise
-    # Only a filesystem response to the Linux ACL query can establish
-    # unsupported storage. Refuse conflicting or alternate ACL metadata.
-    try:
-        names = os.listxattr(path)
-    except OSError as exc:
-        if exc.errno != errno.ENOTSUP:
-            raise
-        return None
-    if any("acl" in name.lower() for name in names):
-        raise _AccessUnverified
-    return None
+        raise
 
 
 def _access_policy(path: Path) -> tuple[int, int, int, bytes | None]:
