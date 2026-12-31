@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import struct
+import sys
 import tempfile
 from pathlib import Path
 
@@ -381,6 +382,95 @@ def test_unverified_access_blocks_both_replacements(tmp_path, monkeypatch, failu
     assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
     assert all(path.read_bytes() == b"old report" for path in paths)
     assert set(tmp_path.iterdir()) == set(paths)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_copied_rollback_preserves_special_bits_only_on_original(tmp_path, monkeypatch):
+    report = tmp_path / "euthymia-comparison.json"
+    markdown = tmp_path / "euthymia-comparison.md"
+    report.write_bytes(b"previous JSON")
+    markdown.write_bytes(b"previous Markdown")
+    report.chmod(0o7640)
+    replace = Path.replace
+
+    def limit(*args):
+        raise OSError(errno.EMLINK, "link limit")
+
+    def fail_second(path, target):
+        if target == markdown:
+            assert stat.S_IMODE(report.stat().st_mode) == 0o640
+            raise OSError("failed to install Markdown")
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "hardlink_to", limit)
+    monkeypatch.setattr(Path, "replace", fail_second)
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert report.read_bytes() == b"previous JSON"
+    assert markdown.read_bytes() == b"previous Markdown"
+    assert stat.S_IMODE(report.stat().st_mode) == 0o7640
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux ACL namespace")
+@pytest.mark.parametrize("error", [errno.ENOTSUP, errno.EACCES, errno.EIO, None])
+def test_linux_acl_probe(tmp_path, monkeypatch, capsys, error):
+    expected = _render(tmp_path, ARCHIVE)
+    report = tmp_path / "euthymia-comparison.json"
+    report.chmod(0o600)
+    report.write_bytes(b"old")
+
+    def unreadable(*args):
+        raise OSError(error, "ACL query failed")
+
+    if error is None:
+        monkeypatch.delattr(os, "getxattr")
+    else:
+        monkeypatch.setattr(os, "getxattr", unreadable)
+    if error == errno.ENOTSUP:
+        assert _render(tmp_path, ARCHIVE) == expected
+        assert stat.S_IMODE(report.stat().st_mode) == 0o600
+        # An unsupported POSIX namespace cannot rule out a different ACL.
+        monkeypatch.setattr(os, "listxattr", lambda _: ["system.nfs4_acl"])
+        report.write_bytes(b"old")
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+    assert "empty" in capsys.readouterr().err
+    assert report.read_bytes() == b"old"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+@pytest.mark.parametrize("result", ["absent", "present", "denied", "changed"])
+def test_darwin_acl_probe(tmp_path, monkeypatch, result):
+    import ctypes
+    from unittest.mock import Mock
+
+    expected = _render(tmp_path, ARCHIVE)
+    report = tmp_path / "euthymia-comparison.json"
+    report.write_bytes(b"old")
+    report.chmod(0o600)
+    libc = Mock()
+
+    def get_acl(path, kind):
+        assert kind == 0x100
+        assert Path(os.fsdecode(path)).is_file()
+        if result == "present":
+            return 123
+        ctypes.set_errno(errno.EACCES if result == "denied" else errno.ENOENT)
+        return None
+
+    libc.acl_get_file.side_effect = get_acl
+    monkeypatch.setattr(ctypes, "CDLL", lambda *a, **kw: libc)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delattr(os, "getxattr", raising=False)
+    if result == "changed":
+        monkeypatch.setattr(os.path, "samestat", lambda *_: False)
+    if result == "absent":
+        assert _render(tmp_path, ARCHIVE) == expected
+        assert stat.S_IMODE(report.stat().st_mode) == 0o600
+    else:
+        assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
+        assert report.read_bytes() == b"old"
+    assert libc.acl_get_file.called
+    if result == "present":
+        libc.acl_free.assert_called_once_with(123)
 
 
 @pytest.mark.parametrize("failure", ["stage", "replace"])

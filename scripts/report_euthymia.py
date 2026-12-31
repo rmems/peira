@@ -105,23 +105,71 @@ def _require_distinct_paths(*paths: Path) -> None:
 _ACCESS_ACL = "system.posix_acl_access"
 
 
+class _AccessUnverified(OSError):
+    """The filesystem's access policy cannot safely be reproduced."""
+
+
+def _require_no_darwin_acl(path: Path, info: os.stat_result) -> None:
+    # Darwin stores extended ACLs outside Linux's xattr namespace. Refuse
+    # extended grants or denies rather than attempting to translate them.
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    get_acl = libc.acl_get_file
+    get_acl.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    get_acl.restype = ctypes.c_void_p
+    libc.acl_free.argtypes = [ctypes.c_void_p]
+    ctypes.set_errno(0)
+    acl = get_acl(os.fsencode(path), 0x100)  # ACL_TYPE_EXTENDED in Darwin sys/acl.h
+    if acl:
+        libc.acl_free(acl)
+        raise _AccessUnverified
+    # filesec_get_property reports ENOENT for an absent FILESEC_ACL.
+    # The same errno can mean a missing path, so confirm the inode.
+    if ctypes.get_errno() != errno.ENOENT or not os.path.samestat(info, path.stat()):
+        raise _AccessUnverified
+
+
+def _read_acl(path: Path, info: os.stat_result) -> bytes | None:
+    if sys.platform == "darwin":
+        _require_no_darwin_acl(path, info)
+        return None
+    if sys.platform != "linux":
+        raise _AccessUnverified
+    try:
+        return os.getxattr(path, _ACCESS_ACL)
+    except OSError as exc:
+        if exc.errno == errno.ENODATA:
+            return None
+        if exc.errno != errno.ENOTSUP:
+            raise
+    # Only a filesystem response to the Linux ACL query can establish
+    # unsupported storage. Refuse conflicting or alternate ACL metadata.
+    try:
+        names = os.listxattr(path)
+    except OSError as exc:
+        if exc.errno != errno.ENOTSUP:
+            raise
+        return None
+    if any("acl" in name.lower() for name in names):
+        raise _AccessUnverified
+    return None
+
+
 def _access_policy(path: Path) -> tuple[int, int, int, bytes | None]:
     info = path.stat()
-    if not hasattr(os, "getxattr"):
-        raise OSError(errno.ENOTSUP, "Cannot verify POSIX access ACL")
     try:
-        acl = os.getxattr(path, _ACCESS_ACL)
-    except OSError as exc:
-        if exc.errno != errno.ENODATA:
-            raise
-        acl = None
+        acl = _read_acl(path, info)
+    except (AttributeError, ImportError, OSError) as exc:
+        raise _AccessUnverified from exc
     # The group bits can describe an ACL mask instead of the owning group.
-    return info.st_uid, info.st_gid, info.st_mode & 0o777, acl
+    return info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode), acl
 
 
-def _preserve_access(source: Path, staged: Path) -> None:
-    expected = _access_policy(source)
-    uid, gid, mode, acl = expected
+def _preserve_access(source: Path, staged: Path, *, rollback: bool = False) -> None:
+    uid, gid, mode, acl = _access_policy(source)
+    if not rollback:
+        mode &= 0o777
     owner, group, _, inherited = _access_policy(staged)
     if owner != uid:
         raise PermissionError("Report owner differs")
@@ -133,7 +181,7 @@ def _preserve_access(source: Path, staged: Path) -> None:
         else:
             os.setxattr(staged, _ACCESS_ACL, acl)
     staged.chmod(mode)
-    if _access_policy(staged) != expected:
+    if _access_policy(staged) != (uid, gid, mode, acl):
         raise PermissionError("Cannot preserve report access")
 
 
@@ -149,7 +197,7 @@ def _backup_report(path: Path, previous: Path) -> None:
     copy2(path, previous)
     if os.name == "posix":
         # A copied rollback file also needs the original access policy.
-        _preserve_access(path, previous)
+        _preserve_access(path, previous, rollback=True)
 
 
 def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None:
@@ -249,6 +297,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         _write_pair(report, json_path, markdown_path)
+    except _AccessUnverified:
+        print(
+            "Cannot verify existing report access. Use an empty private --output-dir.",
+            file=sys.stderr,
+        )
+        return 1
     except _PublicationPending:
         print(
             f"Publication pending. Retry after the writer finishes or inspect "

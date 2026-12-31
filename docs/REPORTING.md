@@ -171,6 +171,14 @@ On interruption during publication, the writer restores the previous pair.
 If recovery fails or a process is killed, inspect the pending directory for
 backups and reconcile the outputs before clearing the reservation.
 
+A POSIX refresh checks both files before publication. Linux preserves each
+file's owner, group, access bits and POSIX access ACL. An unsupported Linux
+ACL namespace permits mode-only checks when no other ACL is visible. macOS
+uses the native extended ACL lookup and supports refresh only when the
+originals and staged files have no extended ACLs. For an unverifiable policy
+or unsupported platform, use a new, empty private output directory. New
+reports omit special mode bits. Rollback preserves the originals' full modes.
+
 A `peira.euthymia-arms.v1` archive has `input_provenance: fixture` and an
 `arms` object containing `base` with `fine_tuned`, `teacher` with `student`,
 or both complete pairs. Each arm wraps the unmodified
