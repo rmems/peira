@@ -146,3 +146,86 @@ uv run pytest tests/test_plot_reports.py -q
 CI runs both core and plots environments. Public-interface tests cover missing,
 empty, malformed, partial, incompatible and real-shaped multi-track fixture
 archives, preserving uncertainty/failures/hashes and deterministic PNG regeneration.
+
+## Archived Euthymia comparisons (RM-2666)
+
+`benchmarks.euthymia_report.load_comparison` prepares the benchmark-specific
+summary from archived task verdicts. It computes descriptive means, counts,
+and matched changes within a single frozen suite. The CLI formats that
+prepared summary as JSON and Markdown. The separate `plot_reports.py`
+renderer continues to consume precomputed metrics only.
+
+From the checkout root, render the fictional [scored archive](../tests/fixtures/euthymia_arms.json)
+with the core environment. The command writes `euthymia-comparison.json`
+and `euthymia-comparison.md` with LF line endings on every platform.
+
+```bash
+uv run --frozen python scripts/report_euthymia.py --input tests/fixtures/euthymia_arms.json --output-dir reports/euthymia
+```
+
+Use distinct regular files for the archive and both outputs. A writer
+reserves `.euthymia-comparison.pending` in the output directory. An overlapping
+writer exits with status 1 and can retry after the first finishes. Read both
+files after a successful run, since each replacement is a separate operation.
+On interruption during publication, the writer restores the previous pair.
+If recovery fails or a process is killed, inspect the pending directory for
+backups and reconcile the outputs before clearing the reservation.
+
+On Windows, the writer refuses to refresh either report if either existing
+file uses Encrypting File System (EFS). A matching access descriptor alone
+cannot guarantee that a replacement stays encrypted.
+
+Windows refresh requires the original report, staged replacement and
+rollback copy to have identical access descriptors, including owner, group,
+DACL and integrity label. The writer checks empty staging files before
+copying data and checks again after writing both reports. A different or
+unreadable descriptor stops the refresh before either replacement. For
+example, refresh can refuse a file with explicit permissions that differ
+from those inherited in staging. Use a new, empty private output directory
+in that case. The writer does not change Windows permissions.
+
+A POSIX refresh checks both files before publication. Linux preserves each
+file's owner, group, access bits and POSIX access ACL. A Linux refresh
+requires the ACL lookup to return the ACL or confirm its absence (`ENODATA`).
+An unsupported lookup (`ENOTSUP`) stops the refresh because a network
+mount can hide server-side access rules. macOS uses the native extended
+ACL lookup and supports refresh only when the
+originals and staged files have no extended ACLs. For an unverifiable policy
+or unsupported platform, use a new, empty private output directory. New
+reports omit special mode bits. Rollback preserves the originals' full modes.
+
+A `peira.euthymia-arms.v1` archive has `input_provenance: fixture` and an
+`arms` object containing `base` with `fine_tuned`, `teacher` with `student`,
+or both complete pairs. Each arm wraps the unmodified
+[`score_euthymia_run` result](EVAL_SUITE.md#euthymia-review-replay) in
+`run` alongside an artifact SHA-256, revision, suite SHA-256 and decoding
+settings SHA-256. The example uses synthetic pins. The report checks
+declared pins for consistency without fetching or authenticating artifacts.
+Keep the scorer's full JSON precision for `pass_rate`. The loader checks
+that value against the count of passed tasks divided by the task count.
+Peira's JSON round trip preserves the scorer's float. For example, five
+passes in seven tasks yield `0.7142857142857143`. Rounding to 15 decimal
+places changes it to `0.714285714285714`. Exact comparison catches that
+drift, even when both values would clear the same threshold.
+
+All arms must match on suite and decoding digests, pass threshold, unique
+task-ID hashes, primary competencies, v3 scorer bindings and applicable
+ratings for answered tasks. Response-bound content hashes may differ.
+The loader rejects unknown fields, stale versions and inconsistent verdicts.
+It never needs prompts, responses, reviewer identities or rationales.
+Quoted examples describe the largest drop among tasks rated by both arms,
+even when another task lacks a reply. Each example uses the fictional
+case's position in task-hash order.
+
+Each task counts once in the run denominator, including missing replies.
+The overall rating mean weights each recorded rating once. Competency
+means use only observed ratings and show their own counts. A direction
+requires the same nonempty rated task set on both sides. Missing ratings
+stay unavailable. A task may contribute several failure classes but counts
+once toward the critical veto.
+
+In the three-task fixture both pairs improve in emotional awareness and
+regress in behavioral control. The fine-tuned and teacher arms each trigger
+a veto despite higher overall means on the right. Statistical comparisons
+remain indeterminate. The paired runner (#65), statistical decision (#66)
+and provenance envelope (#68) are separate dependencies.
