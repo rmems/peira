@@ -9,6 +9,7 @@ import struct
 import sys
 import tempfile
 from pathlib import Path
+from shutil import copyfile
 
 import pytest
 
@@ -342,10 +343,15 @@ def test_refresh_preserves_named_grant_and_removes_inherited_grant(tmp_path):
 
     acl = encode_acl(6)
     access = "system.posix_acl_access"
-    os.setxattr(report, access, acl)
     markdown.chmod(0o640)
-    # Allow traversal of private staging directories created under this default.
-    os.setxattr(tmp_path, "system.posix_acl_default", encode_acl(7))
+    try:
+        os.setxattr(report, access, acl)
+        # Allow traversal of private staging directories under this default.
+        os.setxattr(tmp_path, "system.posix_acl_default", encode_acl(7))
+    except OSError as exc:
+        if exc.errno == errno.ENOTSUP:
+            pytest.skip("Temporary filesystem cannot store the fixture ACLs")
+        raise
     _render(tmp_path, ARCHIVE)
     assert os.getxattr(report, access) == acl
     assert stat.S_IMODE(markdown.stat().st_mode) == 0o640
@@ -432,16 +438,23 @@ def test_linux_acl_probe_fails_closed(tmp_path, monkeypatch, capsys, error, name
     for path in paths:
         path.write_bytes(b"old")
 
-    def unreadable(*args):
+    # Keep the probe doubles out of copy2's metadata calls on filesystems
+    # without hard links. The backup fallback has its own refresh tests.
+    monkeypatch.setattr("scripts.report_euthymia._backup_report", copyfile)
+
+    def unreadable(*args, **kwargs):
         raise OSError(error, "ACL query failed")
 
     if error is None:
-        monkeypatch.delattr(os, "getxattr")
+        monkeypatch.delattr(os, "getxattr", raising=False)
     else:
-        monkeypatch.setattr(os, "getxattr", unreadable)
+        monkeypatch.setattr(os, "getxattr", unreadable, raising=False)
     # A network mount may hide server ACLs even in a successful listing.
     monkeypatch.setattr(
-        os, "listxattr", unreadable if names is None else lambda _: names
+        os,
+        "listxattr",
+        unreadable if names is None else lambda *args, **kwargs: names,
+        raising=False,
     )
     monkeypatch.setattr(Path, "replace", lambda *_: pytest.fail("published too early"))
     assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
