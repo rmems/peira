@@ -3,6 +3,7 @@
 
 import argparse
 import errno
+import os
 import sys
 from itertools import combinations
 from pathlib import Path
@@ -100,17 +101,37 @@ def _require_distinct_paths(*paths: Path) -> None:
             raise ValueError("report files must be distinct")
 
 
+def _backup_report(path: Path, previous: Path) -> None:
+    if os.name == "posix":
+        try:
+            # A rollback link works even when the old report is write-only.
+            previous.hardlink_to(path)
+            return
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.ENOTSUP):
+                raise
+    # Preserve the existing fallback for filesystems without hard links.
+    copy2(path, previous)
+
+
 def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None:
+    modes = {}
     for path in outputs:
         if path.is_symlink() or (path.exists() and not path.is_file()):
             raise ValueError("report destination must be a regular file")
         if path.exists():
-            copy2(path, staging / f"previous-{path.name}")
+            previous = staging / f"previous-{path.name}"
+            _backup_report(path, previous)
+            if os.name == "posix":
+                # Preserve access bits without transferring special bits to new data.
+                modes[path.name] = previous.stat().st_mode & 0o777
     json_path, markdown_path = outputs
     write_json(staging / json_path.name, report)
     (staging / markdown_path.name).write_text(
         _markdown(report), encoding="utf-8", newline="\n"
     )
+    for name, mode in modes.items():
+        (staging / name).chmod(mode)
 
 
 def _restore_pair(staging: Path, outputs: tuple[Path, Path]) -> None:

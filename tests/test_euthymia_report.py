@@ -3,6 +3,8 @@
 import errno
 import hashlib
 import json
+import os
+import stat
 import tempfile
 from pathlib import Path
 
@@ -285,6 +287,42 @@ def test_invalid_markdown_destination_preserves_existing_json(tmp_path, capsys):
     assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
     assert capsys.readouterr().err == "Cannot write Euthymia comparison.\n"
     assert report.read_bytes() == b"previous JSON"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+@pytest.mark.parametrize("modes", [(0o600, 0o640), (0o200, 0o600), (0o600, 0o200)])
+def test_refresh_preserves_permissions_before_publication(tmp_path, monkeypatch, modes):
+    paths = [tmp_path / f"euthymia-comparison.{ext}" for ext in ("json", "md")]
+    for path, mode in zip(paths, modes, strict=True):
+        path.write_bytes(b"old report")
+        path.chmod(mode)
+
+    replace = Path.replace
+
+    def check_mode(staged, target):
+        expected = stat.S_IMODE(target.stat().st_mode)
+        assert stat.S_IMODE(staged.stat().st_mode) == expected
+        return replace(staged, target)
+
+    monkeypatch.setattr(Path, "replace", check_mode)
+    assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 0
+    for path, mode in zip(paths, modes, strict=True):
+        assert stat.S_IMODE(path.stat().st_mode) == mode
+        assert path.stat().st_size > len(b"old report")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_refresh_without_hard_link_support(tmp_path, monkeypatch):
+    expected = _render(tmp_path, ARCHIVE)
+    report = tmp_path / "euthymia-comparison.json"
+    report.chmod(0o600)
+
+    def unsupported(*args):
+        raise OSError(errno.ENOTSUP, "hard links unsupported")
+
+    monkeypatch.setattr(Path, "hardlink_to", unsupported)
+    assert _render(tmp_path, ARCHIVE) == expected
+    assert stat.S_IMODE(report.stat().st_mode) == 0o600
 
 
 @pytest.mark.parametrize("failure", ["stage", "replace"])
