@@ -383,7 +383,7 @@ def test_windows_refresh_and_rollback_preserve_access(tmp_path, monkeypatch, int
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows file security")
 @pytest.mark.parametrize("extension", ["json", "md"])
-def test_windows_encrypted_report_refuses_pair_before_copy(
+def test_windows_encrypted_report_refuses_pair_before_backup(
     tmp_path, monkeypatch, capsys, extension
 ):
     from types import SimpleNamespace
@@ -406,7 +406,10 @@ def test_windows_encrypted_report_refuses_pair_before_copy(
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "lstat", encrypted_info)
-        patch.setattr("scripts.report_euthymia.copy2", lambda *_: pytest.fail("copied"))
+        patch.setattr(
+            "scripts.report_euthymia._backup_report",
+            lambda *_: pytest.fail("backup started"),
+        )
         patch.setattr(Path, "replace", lambda *_: pytest.fail("published"))
         assert main(["--input", str(ARCHIVE), "--output-dir", str(tmp_path)]) == 1
     assert inspected and "empty private" in capsys.readouterr().err

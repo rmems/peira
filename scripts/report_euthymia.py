@@ -227,7 +227,8 @@ def _backup_report(path: Path, previous: Path) -> None:
         _preserve_access(path, previous, rollback=True)
 
 
-def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None:
+def _plan_backups(staging: Path, outputs: tuple[Path, Path]) -> dict[Path, Path]:
+    """Validate both originals before starting any backup work."""
     backups = {}
     for path in outputs:
         try:
@@ -237,10 +238,14 @@ def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("report destination must be a regular file")
         # EFS encryption is independent of the Windows security descriptor.
-        # Check both originals before making even the first rollback copy.
         if os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_ENCRYPTED:
             raise _AccessUnverified
         backups[path] = staging / f"previous-{path.name}"
+    return backups
+
+
+def _stage_pair(report: dict, staging: Path, outputs: tuple[Path, Path]) -> None:
+    backups = _plan_backups(staging, outputs)
     for path, previous in backups.items():
         _backup_report(path, previous)
     json_path, markdown_path = outputs
