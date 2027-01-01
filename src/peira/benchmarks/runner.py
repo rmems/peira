@@ -78,6 +78,16 @@ UNKNOWN_GIT_INFO = "unknown"
 
 _GIT_TIMEOUT_SECONDS = 5
 _PEIRA_PROJECT_MARKERS = ('name = "peira"', "name = 'peira'")
+_GIT_REPO_ENV_OVERRIDES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+)
 
 
 def _peira_checkout_root() -> Path | None:
@@ -98,12 +108,45 @@ def _peira_checkout_root() -> Path | None:
             continue
         if not any(marker in project_text for marker in _PEIRA_PROJECT_MARKERS):
             continue
-        try:
-            module_path.relative_to(src_dir)
-        except ValueError:
+        expected = (src_dir / "peira" / "benchmarks" / "runner.py").resolve()
+        if module_path != expected:
             return None
         return parent
     return None
+
+
+def _git_env() -> dict[str, str]:
+    """Drop Git repository-selection overrides inherited from the caller."""
+    env = os.environ.copy()
+    for key in _GIT_REPO_ENV_OVERRIDES:
+        env.pop(key, None)
+    return env
+
+
+def _checkout_git_matches(checkout: Path) -> bool:
+    """True only when Git reports this checkout as its own top-level tree."""
+    if not (checkout / ".git").exists():
+        return False
+    try:
+        completed = subprocess.run(  # nosec B603 B607
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=checkout,
+            env=_git_env(),
+            timeout=_GIT_TIMEOUT_SECONDS,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (
+        FileNotFoundError,
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+    ):
+        return False
+    reported = completed.stdout.strip()
+    if not reported:
+        return False
+    return Path(reported).resolve() == checkout.resolve()
 
 
 def _git_commit(checkout: Path) -> str:
@@ -112,6 +155,7 @@ def _git_commit(checkout: Path) -> str:
         completed = subprocess.run(  # nosec B603 B607
             ["git", "rev-parse", "HEAD"],
             cwd=checkout,
+            env=_git_env(),
             timeout=_GIT_TIMEOUT_SECONDS,
             capture_output=True,
             text=True,
@@ -132,6 +176,7 @@ def _git_branch(checkout: Path) -> str:
         completed = subprocess.run(  # nosec B603 B607
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=checkout,
+            env=_git_env(),
             timeout=_GIT_TIMEOUT_SECONDS,
             capture_output=True,
             text=True,
@@ -149,7 +194,7 @@ def _git_branch(checkout: Path) -> str:
 def get_git_info() -> tuple[str, str]:
     """Return Peira checkout provenance, or ("unknown", "unknown")."""
     checkout = _peira_checkout_root()
-    if checkout is None:
+    if checkout is None or not _checkout_git_matches(checkout):
         return UNKNOWN_GIT_INFO, UNKNOWN_GIT_INFO
     return _git_commit(checkout), _git_branch(checkout)
 

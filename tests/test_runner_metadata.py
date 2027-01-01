@@ -14,9 +14,11 @@ from unittest import mock
 
 import pytest
 
+from peira.benchmarks import runner
 from peira.benchmarks.runner import (
     UNKNOWN_GIT_INFO,
     _build_run_id,
+    _peira_checkout_root,
     build_metadata,
     get_git_info,
 )
@@ -50,14 +52,111 @@ def test_git_info_ignores_the_callers_working_directory(
     monkeypatch.chdir(tmp_path)
 
     commit, branch = get_git_info()
-    checkout_head = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"],
-        cwd=Path(__file__).resolve().parents[1],
-        text=True,
-    ).strip()
+    checkout_head = _checkout_head()
     assert commit == checkout_head
     assert commit != other_head
     assert branch
+
+
+def _checkout_root() -> Path:
+    return Path(__file__).resolve().parents[1]
+
+
+def _checkout_head() -> str:
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"],
+        cwd=_checkout_root(),
+        text=True,
+    ).strip()
+
+
+def _mock_git_run(stdout_by_command: dict[tuple[str, ...], str] | None = None):
+    """Return a subprocess.run stand-in that still reports the real checkout."""
+    checkout = str(_checkout_root())
+    defaults = {
+        ("git", "rev-parse", "--show-toplevel"): checkout + "\n",
+        ("git", "rev-parse", "HEAD"): "abc123\n",
+        ("git", "rev-parse", "--abbrev-ref", "HEAD"): "abc123\n",
+    }
+    if stdout_by_command:
+        defaults.update(stdout_by_command)
+
+    def _run(argv, **_kwargs):
+        return _completed(defaults[tuple(argv)])
+
+    return _run
+
+
+def test_git_dir_override_cannot_replace_checkout_provenance(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """GIT_DIR must not redirect Peira provenance to another repository."""
+    checkout_head = _checkout_head()
+    other_head = _init_unrelated_repo(tmp_path)
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
+
+    commit, branch = get_git_info()
+    assert commit == checkout_head
+    assert commit != other_head
+    assert branch
+
+
+def test_source_tree_without_git_does_not_inherit_parent_repo(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """An unpacked source tree must not pick up a parent repository HEAD."""
+    parent_head = _init_unrelated_repo(tmp_path)
+    archive = tmp_path / "peira-src"
+    archive.mkdir()
+    (archive / "pyproject.toml").write_text(
+        '[project]\nname = "peira"\n', encoding="utf-8"
+    )
+    (archive / "src").mkdir()
+    monkeypatch.setattr(
+        "peira.benchmarks.runner._peira_checkout_root", lambda: archive
+    )
+
+    commit, branch = get_git_info()
+    assert commit == UNKNOWN_GIT_INFO
+    assert branch == UNKNOWN_GIT_INFO
+    assert parent_head not in {commit, branch}
+
+
+def test_wheel_installed_under_src_does_not_record_checkout_git(
+    monkeypatch,
+) -> None:
+    """A venv under src/ must not inherit the surrounding checkout HEAD."""
+    checkout = _checkout_root()
+    fake_runner = (
+        checkout
+        / "src"
+        / ".venv"
+        / "lib"
+        / "python3.14"
+        / "site-packages"
+        / "peira"
+        / "benchmarks"
+        / "runner.py"
+    )
+    monkeypatch.setattr(runner, "__file__", str(fake_runner))
+
+    assert _peira_checkout_root() is None
+    assert get_git_info() == (UNKNOWN_GIT_INFO, UNKNOWN_GIT_INFO)
+
+
+def test_git_queries_clear_repository_selection_overrides(monkeypatch) -> None:
+    monkeypatch.setenv("GIT_DIR", "/tmp/unrelated.git")
+    monkeypatch.setenv("GIT_WORK_TREE", "/tmp/unrelated")
+    with mock.patch(
+        "peira.benchmarks.runner.subprocess.run", side_effect=_mock_git_run()
+    ) as run:
+        get_git_info()
+
+    assert run.call_args_list, "git was never invoked"
+    for call in run.call_args_list:
+        env = call.kwargs["env"]
+        assert "GIT_DIR" not in env
+        assert "GIT_WORK_TREE" not in env
 
 
 def test_installed_package_does_not_record_caller_git(
@@ -109,7 +208,7 @@ def test_git_info_survives_every_subprocess_failure(failure: Exception) -> None:
 def test_git_commands_are_given_a_timeout() -> None:
     """A hung git invocation must not hang the benchmark indefinitely."""
     with mock.patch(
-        "peira.benchmarks.runner.subprocess.run", return_value=_completed("abc123\n")
+        "peira.benchmarks.runner.subprocess.run", side_effect=_mock_git_run()
     ) as run:
         get_git_info()
 
@@ -138,11 +237,12 @@ def test_git_missing_from_path_is_treated_as_unknown() -> None:
 def test_git_is_invoked_with_literal_argv() -> None:
     """Semgrep only accepts a fully static argv list at each call site."""
     with mock.patch(
-        "peira.benchmarks.runner.subprocess.run", return_value=_completed("abc123\n")
+        "peira.benchmarks.runner.subprocess.run", side_effect=_mock_git_run()
     ) as run:
         get_git_info()
 
     assert [call.args[0] for call in run.call_args_list] == [
+        ["git", "rev-parse", "--show-toplevel"],
         ["git", "rev-parse", "HEAD"],
         ["git", "rev-parse", "--abbrev-ref", "HEAD"],
     ]
