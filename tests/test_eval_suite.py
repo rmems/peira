@@ -6,9 +6,9 @@ import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from benchmarks.cases import TaskKind
-from benchmarks.eval_suite import EvalSuite, SCHEMA_ID, load_eval_suite
-from benchmarks.scorers import ScorerError, score_case
+from peira.benchmarks.cases import TaskKind
+from peira.benchmarks.eval_suite import EvalSuite, SCHEMA_ID, load_eval_suite
+from peira.benchmarks.scorers import ScorerError, score_case
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "eval_suite_v1.json"
 _SCHEMA = Path(__file__).resolve().parents[1] / "schemas" / "eval-suite.v1.json"

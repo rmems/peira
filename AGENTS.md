@@ -15,7 +15,7 @@ Distribution and import name: `peira`.
 |------|----------|
 | `src/peira/` | Library package |
 | `scripts/` | CLI entry points (`benchmark.py`, `run_smoke_benchmark.py`, ...) |
-| `benchmarks/` | Benchmark definitions |
+| `src/peira/benchmarks/` | Benchmark definitions |
 | `configs/` | Sample benchmark, dataset and plot configs |
 | `tests/` (+ `tests/fixtures/`) | pytest suite |
 | `reports/`, `docs/` | Generated/sample reports and documentation |
@@ -23,7 +23,7 @@ Distribution and import name: `peira`.
 ## Toolchain
 
 - Python **3.14** (`.python-version`; `requires-python >=3.14`).
-- `uv` with the committed `uv.lock`. CI uses `astral-sh/setup-uv` with uv `0.6.x`.
+- `uv` with the committed `uv.lock`. CI uses `astral-sh/setup-uv` with uv `0.13.1`.
 - No GPU or CUDA requirement.
 
 ## Commands (from `.github/workflows/ci.yml`)

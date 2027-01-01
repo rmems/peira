@@ -15,7 +15,7 @@ Five facts stay independent so none can be inferred from another:
 
 Missing, unsupported or errored metrics carry ``value=None``: they can never
 turn into ``0.0`` or a success. Mock performance presets live only in
-``benchmarks.fixture_presets``.
+``peira.benchmarks.fixture_presets``.
 """
 
 from __future__ import annotations

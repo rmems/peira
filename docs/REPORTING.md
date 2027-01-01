@@ -149,7 +149,7 @@ archives, preserving uncertainty/failures/hashes and deterministic PNG regenerat
 
 ## Archived Euthymia comparisons (RM-2666)
 
-`benchmarks.euthymia_report.load_comparison` prepares the benchmark-specific
+`peira.benchmarks.euthymia_report.load_comparison` prepares the benchmark-specific
 summary from archived task verdicts. It computes descriptive means, counts,
 and matched changes within a single frozen suite. The CLI formats that
 prepared summary as JSON and Markdown. The separate `plot_reports.py`

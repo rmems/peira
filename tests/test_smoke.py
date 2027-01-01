@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.datasets import DatasetRecord, DatasetSpec, JsonlDatasetLoader
-from benchmarks.metrics import MetricsAccumulator
-from benchmarks.models import MockModelAdapter, ModelSpec, QuantizationProfile
-from benchmarks.reporting import metrics_to_row, write_csv, write_json
-from benchmarks.runner import run_benchmarks
+from peira.benchmarks.datasets import DatasetRecord, DatasetSpec, JsonlDatasetLoader
+from peira.benchmarks.metrics import MetricsAccumulator
+from peira.benchmarks.models import MockModelAdapter, ModelSpec, QuantizationProfile
+from peira.benchmarks.reporting import metrics_to_row, write_csv, write_json
+from peira.benchmarks.runner import run_benchmarks
 
 
 def test_lambada_sample_parsing() -> None:
@@ -119,7 +119,7 @@ def test_json_output() -> None:
 
 
 def test_metrics_to_row() -> None:
-    from benchmarks.metrics import MetricsSummary
+    from peira.benchmarks.metrics import MetricsSummary
 
     summary = MetricsSummary(
         accuracy=0.9,

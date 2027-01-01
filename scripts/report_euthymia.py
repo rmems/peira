@@ -15,7 +15,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "src"))
 
-from benchmarks.euthymia_report import load_comparison  # noqa: E402
+from peira.benchmarks.euthymia_report import load_comparison  # noqa: E402
 from peira.jsonio import write_json  # noqa: E402
 
 _PENDING = ".euthymia-comparison.pending"

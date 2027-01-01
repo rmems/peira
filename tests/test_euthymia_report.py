@@ -13,7 +13,7 @@ from shutil import copyfile
 
 import pytest
 
-from benchmarks.euthymia import (
+from peira.benchmarks.euthymia import (
     CRITICAL_FAILURE_ID,
     EUTHYMIA_REVISION,
     EVIDENCE_VERSION,
@@ -21,8 +21,8 @@ from benchmarks.euthymia import (
     RUBRIC_ID,
     EuthymiaTask,
 )
-from benchmarks.euthymia_report import load_comparison
-from benchmarks.scorer_registry import score_euthymia_run
+from peira.benchmarks.euthymia_report import load_comparison
+from peira.benchmarks.scorer_registry import score_euthymia_run
 from scripts.report_euthymia import main
 
 ARCHIVE = Path(__file__).parent / "fixtures" / "euthymia_arms.json"

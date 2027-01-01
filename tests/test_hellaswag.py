@@ -4,9 +4,9 @@ import math
 
 import pytest
 
-from benchmarks.dataset_support import CATALOG, sample_path_for
-from benchmarks.datasets import DatasetSpec
-from benchmarks.hellaswag.loader import (
+from peira.benchmarks.dataset_support import CATALOG, sample_path_for
+from peira.benchmarks.datasets import DatasetSpec
+from peira.benchmarks.hellaswag.loader import (
     HellaSwagLoader,
     map_hellaswag_row,
     score_hellaswag,
@@ -77,7 +77,7 @@ def test_hellaswag_test_split_is_not_scored(monkeypatch) -> None:
     def boom(*args, **kwargs):
         raise AssertionError("unlabeled test split must not be fetched")
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", boom)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", boom)
     with pytest.raises(ValueError, match="validation"):
         HellaSwagLoader().load(
             DatasetSpec(name="hellaswag", source="hellaswag", split="test")

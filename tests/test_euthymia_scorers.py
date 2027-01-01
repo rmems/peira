@@ -5,14 +5,14 @@ from types import MappingProxyType
 import pytest
 from pydantic import ValidationError
 
-from benchmarks.euthymia import (
+from peira.benchmarks.euthymia import (
     CRITICAL_FAILURE_ID,
     RUBRIC_ID,
     CompetencyRating,
     EuthymiaReview,
     EuthymiaTask,
 )
-from benchmarks.scorer_registry import resolve_scorer, score_euthymia_run
+from peira.benchmarks.scorer_registry import resolve_scorer, score_euthymia_run
 
 GOLDEN = json.loads(
     (Path(__file__).parent / "fixtures" / "euthymia_review_golden.json").read_text(

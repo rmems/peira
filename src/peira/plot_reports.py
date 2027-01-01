@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import Field, ValidationError, model_validator
 
-from benchmarks.reporting import write_csv
+from peira.benchmarks.reporting import write_csv
 from peira.jsonio import ensure_dir, write_json
 from peira.report_evidence import RenderingModel, load_report_evidence, read_json
 

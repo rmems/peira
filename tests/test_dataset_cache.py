@@ -11,9 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
-import benchmarks.dataset_cache_hf as dataset_cache_hf
-import benchmarks.dataset_cache_io as dataset_cache_io
-from benchmarks.dataset_cache import (
+import peira.benchmarks.dataset_cache_hf as dataset_cache_hf
+import peira.benchmarks.dataset_cache_io as dataset_cache_io
+from peira.benchmarks.dataset_cache import (
     DEFAULT_HF_REVISION,
     LICENSE_SCOPE_DATASET_SOURCE,
     LOADER_SCHEMA_VERSION,
@@ -31,10 +31,10 @@ from benchmarks.dataset_cache import (
     parse_cache_mode,
     requested_revision,
 )
-from benchmarks.dataset_cache_io import open_dir_nofollow, parse_manifest
-from benchmarks.dataset_types import validate_dataset_record
-from benchmarks.datasets import DatasetRecord, DatasetSpec, HuggingFaceDatasetLoader, JsonlDatasetLoader
-from benchmarks.runner import _apply_dataset_cache_defaults, run_benchmarks
+from peira.benchmarks.dataset_cache_io import open_dir_nofollow, parse_manifest
+from peira.benchmarks.dataset_types import validate_dataset_record
+from peira.benchmarks.datasets import DatasetRecord, DatasetSpec, HuggingFaceDatasetLoader, JsonlDatasetLoader
+from peira.benchmarks.runner import _apply_dataset_cache_defaults, run_benchmarks
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "dataset_cache"
 FIXTURE_REVISION = "1" * 40

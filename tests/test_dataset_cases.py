@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.case_loading import load_family_records, load_sample_cases
-from benchmarks.cases import (
+from peira.benchmarks.case_loading import load_family_records, load_sample_cases
+from peira.benchmarks.cases import (
     FAMILY_SPECS,
     DatasetCaseError,
     TaskKind,
@@ -17,10 +17,10 @@ from benchmarks.cases import (
     parse_case,
     record_to_case,
 )
-from benchmarks.datasets import DatasetRecord, DatasetSpec, JsonlDatasetLoader
-from benchmarks.lambada.loader import load_lambada_sample
-from benchmarks.metrics import MetricsAccumulator
-from benchmarks.models import Prediction
+from peira.benchmarks.datasets import DatasetRecord, DatasetSpec, JsonlDatasetLoader
+from peira.benchmarks.lambada.loader import load_lambada_sample
+from peira.benchmarks.metrics import MetricsAccumulator
+from peira.benchmarks.models import Prediction
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from benchmarks.fixture_presets import MOCK_PERFORMANCE_PRESETS, mock_performance
-from benchmarks.models import (
+from peira.benchmarks.fixture_presets import MOCK_PERFORMANCE_PRESETS, mock_performance
+from peira.benchmarks.models import (
     MockModelAdapter,
     ModelSpec,
     QuantizationProfile,

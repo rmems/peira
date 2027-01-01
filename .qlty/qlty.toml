@@ -66,7 +66,7 @@ file_patterns = ["**/tests/**", "tests/fixtures/**"]
 # Revision is resolved to a commit SHA before load_dataset; qlty bandit cannot see that.
 [[exclude]]
 plugins = ["bandit"]
-file_patterns = ["benchmarks/dataset_cache_hf.py"]
+file_patterns = ["src/peira/benchmarks/dataset_cache_hf.py"]
 
 # Git blob object ids are SHA-1 by spec; Bandit B324 has no usedforsecurity exception.
 [[exclude]]

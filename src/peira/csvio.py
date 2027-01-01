@@ -1,6 +1,6 @@
 """CSV report writing for packaged peira report writers.
 
-``benchmarks.reporting`` re-exports :func:`write_csv`, so dev checkouts keep a
+``peira.benchmarks.reporting`` re-exports :func:`write_csv`, so dev checkouts keep a
 single implementation (same pattern as ``jsonio``).
 """
 

@@ -2,19 +2,19 @@ from __future__ import annotations
 
 import math
 
-import benchmarks.wikitext.scoring as wikitext_scoring
-from benchmarks.dataset_support import CATALOG, HuggingFaceDatasetLoader, sample_path_for
-from benchmarks.dataset_types import DatasetRecord, LoadedDataset
-from benchmarks.datasets import DatasetSpec, default_dataset_registry
-from benchmarks.metrics import MetricsAccumulator
-from benchmarks.models import MockModelAdapter, ModelSpec, QuantizationProfile
-from benchmarks.runner import _EvalContext, _evaluate_dataset, _language_modeling
-from benchmarks.wikitext.loader import (
+import peira.benchmarks.wikitext.scoring as wikitext_scoring
+from peira.benchmarks.dataset_support import CATALOG, HuggingFaceDatasetLoader, sample_path_for
+from peira.benchmarks.dataset_types import DatasetRecord, LoadedDataset
+from peira.benchmarks.datasets import DatasetSpec, default_dataset_registry
+from peira.benchmarks.metrics import MetricsAccumulator
+from peira.benchmarks.models import MockModelAdapter, ModelSpec, QuantizationProfile
+from peira.benchmarks.runner import _EvalContext, _evaluate_dataset, _language_modeling
+from peira.benchmarks.wikitext.loader import (
     WikiText2Loader,
     concatenate_documents,
     map_wikitext_row,
 )
-from benchmarks.wikitext.scoring import document_text, language_model_prediction
+from peira.benchmarks.wikitext.scoring import document_text, language_model_prediction
 
 
 def test_wikitext_runner_scores_token_nll_not_exact_match() -> None:
@@ -62,7 +62,7 @@ def test_wikitext_runner_scores_token_nll_not_exact_match() -> None:
 
 
 def test_document_text_preserves_existing_whitespace_boundary() -> None:
-    from benchmarks.dataset_types import DatasetRecord
+    from peira.benchmarks.dataset_types import DatasetRecord
 
     assert document_text(DatasetRecord(prompt="hello ", reference="world")) == "hello world"
     assert document_text(DatasetRecord(prompt="hello", reference="world")) == "hello world"
@@ -98,14 +98,14 @@ def test_runner_scores_wikitext_as_one_corpus(monkeypatch) -> None:
     calls = []
 
     def score_corpus(adapter, records):
-        from benchmarks.models import Prediction
+        from peira.benchmarks.models import Prediction
 
         calls.append(records)
         return Prediction(
             output="", logprob=-1.0, tokens=2, token_logprobs=(-1.0, -1.0)
         )
 
-    monkeypatch.setattr("benchmarks.runner.language_model_corpus_prediction", score_corpus)
+    monkeypatch.setattr("peira.benchmarks.runner.language_model_corpus_prediction", score_corpus)
     profile = QuantizationProfile(
         name="fp16",
         precision="fp16",
@@ -135,7 +135,7 @@ def test_runner_scores_wikitext_as_one_corpus(monkeypatch) -> None:
 
 
 def test_empty_language_model_prediction_has_undefined_perplexity() -> None:
-    from benchmarks.dataset_types import DatasetRecord
+    from peira.benchmarks.dataset_types import DatasetRecord
 
     scored = MetricsAccumulator()
     scored.add(
@@ -206,7 +206,7 @@ def test_wikitext_hf_rows_preserve_blank_separators(tmp_path, monkeypatch) -> No
         {"text": "   "},
     ]
     monkeypatch.setattr(
-        "benchmarks.dataset_mapped_cache.hf_load_dataset",
+        "peira.benchmarks.dataset_mapped_cache.hf_load_dataset",
         lambda *args, **kwargs: rows,
     )
     dataset = HuggingFaceDatasetLoader().load(
@@ -246,7 +246,7 @@ def test_mock_token_logprobs_depend_on_document_text() -> None:
 
 
 def test_generic_hf_wikitext_keeps_blank_separators(tmp_path, monkeypatch) -> None:
-    from benchmarks.datasets import HuggingFaceDatasetLoader as GenericHfLoader
+    from peira.benchmarks.datasets import HuggingFaceDatasetLoader as GenericHfLoader
 
     rows = [{"text": "first"}, {"text": ""}, {"text": "second"}]
 
@@ -256,9 +256,9 @@ def test_generic_hf_wikitext_keeps_blank_separators(tmp_path, monkeypatch) -> No
         assert revision == "c" * 40
         return rows
 
-    monkeypatch.setattr("benchmarks.dataset_cache_hf.hf_load_dataset", load_dataset)
+    monkeypatch.setattr("peira.benchmarks.dataset_cache_hf.hf_load_dataset", load_dataset)
     monkeypatch.setattr(
-        "benchmarks.dataset_cache_hf.resolve_huggingface_revision",
+        "peira.benchmarks.dataset_cache_hf.resolve_huggingface_revision",
         lambda spec: "c" * 40,
     )
     loaded = GenericHfLoader().load(

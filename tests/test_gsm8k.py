@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from benchmarks.dataset_support import CATALOG, sample_path_for
-from benchmarks.datasets import DatasetSpec
-from benchmarks.gsm8k.loader import (
+from peira.benchmarks.dataset_support import CATALOG, sample_path_for
+from peira.benchmarks.datasets import DatasetSpec
+from peira.benchmarks.gsm8k.loader import (
     COT_SUFFIX,
     GSM8KLoader,
     extract_gsm8k_answer,

@@ -4,13 +4,13 @@ import math
 
 import pytest
 
-from benchmarks.arc_easy.loader import (
+from peira.benchmarks.arc_easy.loader import (
     ARCEasyLoader,
     map_arc_easy_row,
     score_arc_easy,
 )
-from benchmarks.dataset_support import CATALOG, sample_path_for
-from benchmarks.datasets import DatasetSpec
+from peira.benchmarks.dataset_support import CATALOG, sample_path_for
+from peira.benchmarks.datasets import DatasetSpec
 
 
 def test_arc_easy_sample_jsonl() -> None:

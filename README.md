@@ -26,7 +26,7 @@ handoff ingestion, old experiment reports and quantization campaigns.
 
 Python 3.14 or newer is required (`requires-python` in `pyproject.toml`; `.python-version` pins 3.14).
 
-From a clone, [uv](https://docs.astral.sh/uv/) installs the locked runtime and dev dependencies (including pytest and ruff):
+From a clone, [uv](https://docs.astral.sh/uv/) 0.13.1 installs the locked runtime and dev dependencies (including pytest and ruff):
 
 ```bash
 uv sync --frozen
@@ -59,6 +59,18 @@ After `python3.14 -m pip install -e .` in an activated virtual environment, the 
 ```bash
 python scripts/benchmark.py --config configs/benchmark.sample.json
 ```
+
+Build and install a wheel, then run the same CLI from any working directory:
+
+```bash
+uv build --wheel
+python3.14 -m pip install dist/peira-*.whl
+peira --config /path/to/benchmark.json
+```
+
+For an offline run, supply local JSONL inputs. Relative dataset paths are
+resolved from the config file's directory. The checkout's sample config
+and its dataset files can be used together with an installed wheel.
 
 Reports land under `reports/json` and `reports/csv` by default.
 
