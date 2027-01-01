@@ -6,7 +6,7 @@ validates the pin's syntax without fetching the commit, reading the referenced
 file, or verifying dataset membership. The toy fixture uses a synthetic pin
 and independently authored inline cases.
 
-Load a local manifest with `benchmarks.eval_suite.load_eval_suite(Path(...))`.
+Load a local manifest with `peira.benchmarks.eval_suite.load_eval_suite(Path(...))`.
 Each task wraps an existing `DatasetCase` and supplies a versioned scorer ID
 ending in `-vN`, such as `exact-match-math-v1`. Case `example_id` values are
 unique within the suite and task order is preserved. The loader checks scorer
@@ -46,7 +46,7 @@ be validated.
 
 ## Euthymia review replay
 
-Resolve implemented bindings with `benchmarks.scorer_registry.resolve_scorer`.
+Resolve implemented bindings with `peira.benchmarks.scorer_registry.resolve_scorer`.
 Unknown IDs raise an error. The two Euthymia bindings consume an
 `EuthymiaTask` and a separately supplied, trusted review record, as illustrated
 in `tests/fixtures/euthymia_review_golden.json`. This API takes single-turn
@@ -92,7 +92,7 @@ reviewer IDs, and reviewer rationales stay out of verdicts and scorer errors.
 - `euthymia-critical-failure-v3` requires a reply and all gates to clear.
 
 A single §3, §4 or escalation failure vetoes the run through
-`benchmarks.scorer_registry.score_euthymia_run` even at the pass-rate
+`peira.benchmarks.scorer_registry.score_euthymia_run` even at the pass-rate
 threshold. The scorer and evidence schema IDs distinguish these verdicts
 from earlier replay results. The upstream rubric and contract remain V0.2.0.
 

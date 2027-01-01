@@ -3,7 +3,7 @@ import sys
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "src"))
 
-from benchmarks.cli import main
+from peira.benchmarks.cli import main
 
 
 if __name__ == "__main__":

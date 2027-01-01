@@ -15,7 +15,7 @@ Distribution and import name: `peira`.
 |------|----------|
 | `src/peira/` | Library package |
 | `scripts/` | CLI entry points (`benchmark.py`, `run_smoke_benchmark.py`, ...) |
-| `src/benchmarks/` | Benchmark definitions |
+| `src/peira/benchmarks/` | Benchmark definitions |
 | `configs/` | Sample benchmark, dataset and plot configs |
 | `tests/` (+ `tests/fixtures/`) | pytest suite |
 | `reports/`, `docs/` | Generated/sample reports and documentation |

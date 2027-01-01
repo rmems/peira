@@ -60,9 +60,11 @@ After `python3.14 -m pip install -e .` in an activated virtual environment, the 
 python scripts/benchmark.py --config configs/benchmark.sample.json
 ```
 
-An installed wheel provides the same CLI from any working directory:
+Build and install a wheel, then run the same CLI from any working directory:
 
 ```bash
+uv build --wheel
+python3.14 -m pip install dist/peira-*.whl
 peira --config /path/to/benchmark.json
 ```
 

@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.cases import DatasetCase, DatasetCaseError, parse_case, validate_case_batch
-from benchmarks.scorers import (
+from peira.benchmarks.cases import DatasetCase, DatasetCaseError, parse_case, validate_case_batch
+from peira.benchmarks.scorers import (
     ScorerError,
     assert_score,
     canonicalize_math,

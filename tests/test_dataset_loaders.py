@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.dataset_mapped_cache import (
+from peira.benchmarks.dataset_mapped_cache import (
     MappedHfSpec,
     cache_sidecar_path,
     normalized_cache_path,
 )
-from benchmarks.dataset_cache_models import provenance_from_metadata
-from benchmarks.dataset_support import (
+from peira.benchmarks.dataset_cache_models import provenance_from_metadata
+from peira.benchmarks.dataset_support import (
     CATALOG,
     HuggingFaceDatasetLoader,
     JsonlDatasetLoader,
@@ -22,15 +22,15 @@ from benchmarks.dataset_support import (
     sample_path_for,
     validate_loaded,
 )
-from benchmarks.dataset_types import (
+from peira.benchmarks.dataset_types import (
     CatalogEntry,
     DatasetRecord,
     DatasetSpec,
     LoadedDataset,
     TaskKind,
 )
-from benchmarks.datasets import default_dataset_registry
-from benchmarks.runner import load_datasets
+from peira.benchmarks.datasets import default_dataset_registry
+from peira.benchmarks.runner import load_datasets
 
 
 NAMED_DATASETS = (
@@ -46,7 +46,7 @@ NAMED_DATASETS = (
 @pytest.fixture(autouse=True)
 def _disable_live_hub_revision_probes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "benchmarks.dataset_mapped_cache._remote_commit", lambda _spec: None
+        "peira.benchmarks.dataset_mapped_cache._remote_commit", lambda _spec: None
     )
 
 
@@ -139,13 +139,13 @@ def test_jsonl_mapper_type_errors_include_line_and_path(tmp_path: Path) -> None:
     with pytest.raises(
         ValueError, match=rf"bad field shape on line 1 in {path}"
     ):
-        from benchmarks.dataset_jsonl import records_from_jsonl
+        from peira.benchmarks.dataset_jsonl import records_from_jsonl
 
         records_from_jsonl(path, bad_mapper, None)
 
 
 def test_canonical_choices_reject_non_string_values() -> None:
-    from benchmarks.dataset_jsonl import canonical_record
+    from peira.benchmarks.dataset_jsonl import canonical_record
 
     with pytest.raises(ValueError, match="list of strings"):
         canonical_record(
@@ -209,7 +209,7 @@ def test_hf_cache_avoids_redownload(
         calls["n"] += 1
         return [{"text": "She walked to the store"}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     spec = DatasetSpec(
         name="lambada",
         source="hf",
@@ -229,7 +229,7 @@ def test_hf_cache_avoids_redownload(
 
 
 def test_prefer_cache_hit_does_not_probe_hub(tmp_path, monkeypatch) -> None:
-    from benchmarks import dataset_mapped_cache as cache
+    from peira.benchmarks import dataset_mapped_cache as cache
 
     spec = MappedHfSpec(
         name="piqa",
@@ -263,7 +263,7 @@ def test_prefer_cache_hit_does_not_probe_hub(tmp_path, monkeypatch) -> None:
 
 def test_invalid_mapped_rows_are_not_persisted(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(
-        "benchmarks.dataset_mapped_cache.hf_load_dataset",
+        "peira.benchmarks.dataset_mapped_cache.hf_load_dataset",
         lambda *args, **kwargs: [
             {"goal": "bad", "sol1": "only", "sol2": "", "label": 0}
         ],
@@ -277,8 +277,8 @@ def test_invalid_mapped_rows_are_not_persisted(tmp_path, monkeypatch) -> None:
 
 
 def test_invalid_mapped_cache_is_refetched(tmp_path, monkeypatch) -> None:
-    from benchmarks import dataset_mapped_cache as cache
-    from benchmarks.piqa.loader import map_piqa_row
+    from peira.benchmarks import dataset_mapped_cache as cache
+    from peira.benchmarks.piqa.loader import map_piqa_row
 
     spec = MappedHfSpec(
         name="piqa",
@@ -311,7 +311,7 @@ def test_invalid_mapped_cache_is_refetched(tmp_path, monkeypatch) -> None:
 
 
 def _legacy_mapped_cache_pair(spec: MappedHfSpec) -> Path:
-    from benchmarks import dataset_mapped_cache as cache
+    from peira.benchmarks import dataset_mapped_cache as cache
 
     path = cache._normalized_path_for(spec, cache._PRE_RENAME_CACHE_SCHEMA)
     cache._persist_mapped_cache(
@@ -325,8 +325,8 @@ def _legacy_mapped_cache_pair(spec: MappedHfSpec) -> Path:
 
 def test_offline_pre_rename_cache_fails_loud(tmp_path: Path) -> None:
     """A pre-rename cache pair must not silently become a fixture run."""
-    from benchmarks import dataset_mapped_cache as cache
-    from benchmarks.dataset_cache_models import CacheValidationError
+    from peira.benchmarks import dataset_mapped_cache as cache
+    from peira.benchmarks.dataset_cache_models import CacheValidationError
 
     spec = MappedHfSpec(
         name="piqa",
@@ -347,7 +347,7 @@ def test_offline_pre_rename_cache_fails_loud(tmp_path: Path) -> None:
 def test_named_loader_does_not_substitute_fixtures_for_legacy_cache(
     tmp_path: Path,
 ) -> None:
-    from benchmarks.dataset_cache_models import CacheValidationError
+    from peira.benchmarks.dataset_cache_models import CacheValidationError
 
     entry = CATALOG["piqa"]
     spec = MappedHfSpec(
@@ -373,7 +373,7 @@ def test_named_loader_does_not_substitute_fixtures_for_legacy_cache(
 
 
 def test_failed_revision_probe_is_treated_as_unknown(monkeypatch) -> None:
-    from benchmarks import dataset_mapped_cache as cache
+    from peira.benchmarks import dataset_mapped_cache as cache
 
     monkeypatch.setattr(
         cache,
@@ -401,7 +401,7 @@ def test_hf_cache_rejects_tampered_sidecar(
         calls["n"] += 1
         return [{"text": "She walked to the store"}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     spec = DatasetSpec(
         name="lambada",
         source="hf",
@@ -428,7 +428,7 @@ def test_hf_cache_rejects_tampered_jsonl_content(
         calls["n"] += 1
         return [{"text": "She walked to the store"}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     spec = DatasetSpec(
         name="lambada",
         source="hf",
@@ -450,7 +450,7 @@ def test_hf_cache_rejects_tampered_jsonl_content(
 def test_hf_falls_back_to_sample_when_datasets_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", None)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", None)
     dataset = HuggingFaceDatasetLoader().load(
         DatasetSpec(name="piqa", source="hf")
     )
@@ -462,7 +462,7 @@ def test_hf_falls_back_to_sample_when_datasets_missing(
 def test_hf_without_fallback_raises(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", None)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", None)
     with pytest.raises(ImportError, match="datasets is required"):
         HuggingFaceDatasetLoader().load(
             DatasetSpec(
@@ -546,7 +546,7 @@ def test_min_samples_rejects_bool() -> None:
 
 
 def test_generic_jsonl_enforces_min_samples(tmp_path: Path) -> None:
-    from benchmarks.datasets import JsonlDatasetLoader as GenericJsonl
+    from peira.benchmarks.datasets import JsonlDatasetLoader as GenericJsonl
 
     path = tmp_path / "row.jsonl"
     path.write_text(json.dumps({"prompt": "q", "reference": "a"}) + "\n", encoding="utf-8")
@@ -578,7 +578,7 @@ def test_relative_cache_dir_resolves_against_config_dir(tmp_path: Path) -> None:
 
 
 def test_fallback_metadata_reaches_provenance() -> None:
-    from benchmarks.dataset_cache_models import provenance_from_metadata
+    from peira.benchmarks.dataset_cache_models import provenance_from_metadata
 
     provenance = provenance_from_metadata(
         {"source": "jsonl", "fallback": True, "hf_error": "offline", "path": "/tmp/x"}
@@ -608,7 +608,7 @@ def test_named_jsonl_preserves_full_provenance(tmp_path: Path) -> None:
 
 
 def test_generic_jsonl_omitted_split_defaults_to_validation(tmp_path: Path) -> None:
-    from benchmarks.datasets import JsonlDatasetLoader as GenericJsonl
+    from peira.benchmarks.datasets import JsonlDatasetLoader as GenericJsonl
 
     path = tmp_path / "row.jsonl"
     path.write_text(json.dumps({"prompt": "q", "reference": "a"}) + "\n", encoding="utf-8")
@@ -619,7 +619,7 @@ def test_generic_jsonl_omitted_split_defaults_to_validation(tmp_path: Path) -> N
 
 
 def test_omitted_split_uses_catalog_default() -> None:
-    from benchmarks.dataset_support import catalog_entry, resolve_hf_split
+    from peira.benchmarks.dataset_support import catalog_entry, resolve_hf_split
 
     spec = DatasetSpec(name="gsm8k", source="gsm8k")
     assert spec.split is None
@@ -627,7 +627,7 @@ def test_omitted_split_uses_catalog_default() -> None:
 
 
 def test_explicit_validation_split_is_preserved() -> None:
-    from benchmarks.dataset_support import catalog_entry, resolve_hf_split
+    from peira.benchmarks.dataset_support import catalog_entry, resolve_hf_split
 
     spec = DatasetSpec(name="gsm8k", source="gsm8k", split="validation")
     assert resolve_hf_split(spec, catalog_entry("gsm8k")) == "validation"
@@ -647,7 +647,7 @@ def test_runner_named_source_without_path_fetches_hf(tmp_path, monkeypatch) -> N
         assert refresh is False
         return [DatasetRecord(prompt="hub ", reference="answer")], {"source": "hf"}
 
-    monkeypatch.setattr("benchmarks.dataset_support.records_from_hf", fake_hf)
+    monkeypatch.setattr("peira.benchmarks.dataset_support.records_from_hf", fake_hf)
     loaded = load_datasets(
         {
             "datasets": [
@@ -679,7 +679,7 @@ def test_catalog_task_kinds_cover_all_named_datasets() -> None:
 
 @pytest.mark.parametrize("answer_index", [True, False, 1.2, 1.0, [], {}, "", "1.2", "bad"])
 def test_canonical_answer_index_rejects_invalid_values(answer_index) -> None:
-    from benchmarks.dataset_jsonl import canonical_record
+    from peira.benchmarks.dataset_jsonl import canonical_record
 
     with pytest.raises(ValueError, match="answer_index"):
         canonical_record({"prompt": "Question", "answer_index": answer_index})
@@ -687,14 +687,14 @@ def test_canonical_answer_index_rejects_invalid_values(answer_index) -> None:
 
 @pytest.mark.parametrize("choices", ["ab", b"ab", 1, {"0": "first", "1": "second"}])
 def test_canonical_choices_rejects_non_lists(choices) -> None:
-    from benchmarks.dataset_jsonl import canonical_record
+    from peira.benchmarks.dataset_jsonl import canonical_record
 
     with pytest.raises(ValueError, match="choices must be a list"):
         canonical_record({"prompt": "Question", "choices": choices})
 
 
 def test_canonical_choices_keeps_list_items() -> None:
-    from benchmarks.dataset_jsonl import canonical_record
+    from peira.benchmarks.dataset_jsonl import canonical_record
 
     record = canonical_record({"prompt": "Question", "choices": ["yes", "no"]})
     assert record is not None
@@ -703,7 +703,7 @@ def test_canonical_choices_keeps_list_items() -> None:
 
 @pytest.mark.parametrize("answer_index", [0, 1, "0", " 1 "])
 def test_canonical_answer_index_accepts_integers(answer_index) -> None:
-    from benchmarks.dataset_jsonl import canonical_record
+    from peira.benchmarks.dataset_jsonl import canonical_record
 
     record = canonical_record({"prompt": "Question", "answer_index": answer_index})
     assert record is not None
@@ -729,7 +729,7 @@ def test_named_loader_without_path_fetches_hf(name, monkeypatch, tmp_path) -> No
         calls["n"] += 1
         return _hub_stub_for(name)
 
-    monkeypatch.setattr("benchmarks.dataset_support.records_from_hf", fake_hf)
+    monkeypatch.setattr("peira.benchmarks.dataset_support.records_from_hf", fake_hf)
     loaded = default_dataset_registry().loader_for(name).load(
         DatasetSpec(name=name, source=name, cache_dir=str(tmp_path))
     )
@@ -743,7 +743,7 @@ def test_named_loader_offline_miss_skips_hf(name, monkeypatch, tmp_path) -> None
     def unexpected_hf(*args, **kwargs):
         raise AssertionError("offline mode must not call Hugging Face")
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", unexpected_hf)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", unexpected_hf)
     loaded = default_dataset_registry().loader_for(name).load(
         DatasetSpec(
             name=name,
@@ -765,7 +765,7 @@ def test_named_loader_offline_hit_skips_hf(tmp_path, monkeypatch) -> None:
         calls["n"] += 1
         return [{"text": "She walked to the store"}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     spec = DatasetSpec(
         name="lambada",
         source="lambada",
@@ -778,7 +778,7 @@ def test_named_loader_offline_hit_skips_hf(tmp_path, monkeypatch) -> None:
     def unexpected_hf(*args, **kwargs):
         raise AssertionError("offline mode must not refetch Hugging Face")
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", unexpected_hf)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", unexpected_hf)
     second = default_dataset_registry().loader_for("lambada").load(
         DatasetSpec(
             name="lambada",
@@ -793,7 +793,7 @@ def test_named_loader_offline_hit_skips_hf(tmp_path, monkeypatch) -> None:
 
 @pytest.mark.parametrize("name", NAMED_DATASETS)
 def test_named_loader_without_path_falls_back_to_sample(name, monkeypatch) -> None:
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", None)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", None)
     loaded = default_dataset_registry().loader_for(name).load(
         DatasetSpec(name=name, source=name)
     )
@@ -805,7 +805,7 @@ def test_named_loader_without_path_falls_back_to_sample(name, monkeypatch) -> No
 @pytest.mark.parametrize("label", ["bad", []])
 def test_hf_mapping_errors_fall_back_to_jsonl(tmp_path, monkeypatch, label) -> None:
     monkeypatch.setattr(
-        "benchmarks.dataset_mapped_cache.hf_load_dataset",
+        "peira.benchmarks.dataset_mapped_cache.hf_load_dataset",
         lambda *args, **kwargs: [{"goal": "Question", "sol1": "a", "sol2": "b", "label": label}],
     )
     loaded = HuggingFaceDatasetLoader().load(
@@ -825,7 +825,7 @@ def test_hf_revisions_are_requested_and_cached_separately(tmp_path, monkeypatch,
         calls.append((hf_id, args, kwargs["revision"]))
         return [{"prompt": kwargs["revision"]}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     loader = HuggingFaceDatasetLoader()
     results = []
     for revision in ("first", "second", "first"):
@@ -843,7 +843,7 @@ def test_hf_revisions_are_requested_and_cached_separately(tmp_path, monkeypatch,
     assert payload["revision"] == "first"
     payload["revision"] = "second"
     sidecar.write_text(json.dumps(payload))
-    from benchmarks.dataset_mapped_cache import read_validated_cache
+    from peira.benchmarks.dataset_mapped_cache import read_validated_cache
 
     assert read_validated_cache(
         path,
@@ -866,7 +866,7 @@ def test_damaged_mapped_cache_refetches(tmp_path, monkeypatch, damage) -> None:
         calls.append(1)
         return [{"prompt": "One"}, {"prompt": "Two"}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     spec = DatasetSpec(name="custom", source="hf", hf_id="org/data", cache_dir=str(tmp_path))
     loader = HuggingFaceDatasetLoader()
     first = loader.load(spec)
@@ -891,7 +891,7 @@ def test_damaged_mapped_cache_refetches(tmp_path, monkeypatch, damage) -> None:
 
 
 def test_cache_files_disappearing_during_read_are_misses(tmp_path, monkeypatch) -> None:
-    from benchmarks import dataset_mapped_cache as cache
+    from peira.benchmarks import dataset_mapped_cache as cache
 
     path = tmp_path / "records.jsonl"
     spec = MappedHfSpec(
@@ -914,7 +914,7 @@ def test_cache_files_disappearing_during_read_are_misses(tmp_path, monkeypatch) 
 
 @pytest.mark.parametrize("fail_publish", [None, 0, 1])
 def test_mapped_cache_publishes_complete_files_and_sidecar_last(tmp_path, monkeypatch, fail_publish) -> None:
-    from benchmarks import dataset_mapped_cache as cache
+    from peira.benchmarks import dataset_mapped_cache as cache
 
     path = tmp_path / "records.jsonl"
     sidecar = cache.cache_sidecar_path(path)
@@ -959,7 +959,7 @@ def test_auto_prefer_uses_resolved_sample_without_hub(monkeypatch) -> None:
     def boom(*args, **kwargs):
         raise AssertionError("auto must not fetch when a local file resolves")
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", boom)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", boom)
     records, metadata = load_with_fallback(
         DatasetSpec(name="piqa", source="piqa"),
         entry=CATALOG["piqa"],
@@ -980,8 +980,8 @@ def test_movable_revision_refetches_when_hub_commit_changes(tmp_path, monkeypatc
     def fake_load(hf_id, *args, **kwargs):
         return [{"prompt": kwargs["revision"]}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache._remote_commit", remote)
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache._remote_commit", remote)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     loader = HuggingFaceDatasetLoader()
     spec = DatasetSpec(
         name="custom",
@@ -1012,7 +1012,7 @@ def test_offline_movable_cache_does_not_resolve_hub(tmp_path, monkeypatch) -> No
     def fake_load(*args, **kwargs):
         return [{"prompt": "cached"}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     spec = DatasetSpec(
         name="custom",
         source="hf",
@@ -1021,9 +1021,9 @@ def test_offline_movable_cache_does_not_resolve_hub(tmp_path, monkeypatch) -> No
         cache_dir=str(tmp_path),
     )
     HuggingFaceDatasetLoader().load(spec)
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache._remote_commit", remote)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache._remote_commit", remote)
     monkeypatch.setattr(
-        "benchmarks.dataset_mapped_cache.hf_load_dataset",
+        "peira.benchmarks.dataset_mapped_cache.hf_load_dataset",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("refetch")),
     )
     loaded = HuggingFaceDatasetLoader().load(
@@ -1041,7 +1041,7 @@ def test_offline_movable_cache_does_not_resolve_hub(tmp_path, monkeypatch) -> No
 
 
 def test_failed_refresh_keeps_valid_cache(tmp_path, monkeypatch) -> None:
-    from benchmarks import dataset_mapped_cache as cache
+    from peira.benchmarks import dataset_mapped_cache as cache
 
     spec = MappedHfSpec(
         name="piqa",
@@ -1076,8 +1076,8 @@ def test_failed_refresh_keeps_valid_cache(tmp_path, monkeypatch) -> None:
 
 
 def test_lambada_mapper_version_ignores_stale_cache(tmp_path, monkeypatch) -> None:
-    from benchmarks.dataset_mapped_cache import records_from_hf
-    from benchmarks.lambada.loader import LAMBADALoader, map_lambada_row
+    from peira.benchmarks.dataset_mapped_cache import records_from_hf
+    from peira.benchmarks.lambada.loader import LAMBADALoader, map_lambada_row
 
     calls = {"n": 0}
 
@@ -1085,7 +1085,7 @@ def test_lambada_mapper_version_ignores_stale_cache(tmp_path, monkeypatch) -> No
         calls["n"] += 1
         return [{"text": "She walked home."}]
 
-    monkeypatch.setattr("benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
+    monkeypatch.setattr("peira.benchmarks.dataset_mapped_cache.hf_load_dataset", fake_load)
     entry = CATALOG["lambada"]
     records_from_hf(
         MappedHfSpec(

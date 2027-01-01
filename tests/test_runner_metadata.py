@@ -14,7 +14,7 @@ from unittest import mock
 
 import pytest
 
-from benchmarks.runner import (
+from peira.benchmarks.runner import (
     UNKNOWN_GIT_INFO,
     _build_run_id,
     build_metadata,
@@ -26,21 +26,63 @@ def _completed(stdout: str) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(["git"], 0, stdout=stdout, stderr="")
 
 
-def test_git_info_outside_a_repository_falls_back(tmp_path: Path, monkeypatch) -> None:
-    """The previous version raised CalledProcessError and killed the run."""
+def _init_unrelated_repo(path: Path) -> str:
+    subprocess.run(["git", "init", "-q"], cwd=path, check=True)
+    subprocess.run(
+        ["git", "config", "user.email", "smoke@example.com"], cwd=path, check=True
+    )
+    subprocess.run(["git", "config", "user.name", "Wheel Smoke"], cwd=path, check=True)
+    subprocess.run(
+        ["git", "commit", "--allow-empty", "-q", "-m", "unrelated"],
+        cwd=path,
+        check=True,
+    )
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=path, text=True
+    ).strip()
+
+
+def test_git_info_ignores_the_callers_working_directory(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Checkout provenance comes from the Peira tree, not the caller's cwd."""
+    other_head = _init_unrelated_repo(tmp_path)
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+
+    commit, branch = get_git_info()
+    checkout_head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"],
+        cwd=Path(__file__).resolve().parents[1],
+        text=True,
+    ).strip()
+    assert commit == checkout_head
+    assert commit != other_head
+    assert branch
+
+
+def test_installed_package_does_not_record_caller_git(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A wheel install must report unknown rather than the caller's HEAD."""
+    other_head = _init_unrelated_repo(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "peira.benchmarks.runner._peira_checkout_root", lambda: None
+    )
 
     commit, branch = get_git_info()
     assert commit == UNKNOWN_GIT_INFO
     assert branch == UNKNOWN_GIT_INFO
+    assert other_head not in {commit, branch}
 
 
-def test_build_metadata_outside_a_repository_still_succeeds(
+def test_build_metadata_without_a_checkout_still_succeeds(
     tmp_path: Path, monkeypatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.setattr(
+        "peira.benchmarks.runner._peira_checkout_root", lambda: None
+    )
 
     metadata = build_metadata("run-without-git", seed=7)
     assert metadata.git_commit == UNKNOWN_GIT_INFO
@@ -60,14 +102,14 @@ def test_build_metadata_outside_a_repository_still_succeeds(
 )
 def test_git_info_survives_every_subprocess_failure(failure: Exception) -> None:
     """git missing from PATH, or hung, must degrade the same way."""
-    with mock.patch("benchmarks.runner.subprocess.run", side_effect=failure):
+    with mock.patch("peira.benchmarks.runner.subprocess.run", side_effect=failure):
         assert get_git_info() == (UNKNOWN_GIT_INFO, UNKNOWN_GIT_INFO)
 
 
 def test_git_commands_are_given_a_timeout() -> None:
     """A hung git invocation must not hang the benchmark indefinitely."""
     with mock.patch(
-        "benchmarks.runner.subprocess.run", return_value=_completed("abc123\n")
+        "peira.benchmarks.runner.subprocess.run", return_value=_completed("abc123\n")
     ) as run:
         get_git_info()
 
@@ -81,14 +123,14 @@ def test_git_commands_are_given_a_timeout() -> None:
 
 def test_blank_git_output_is_treated_as_unknown() -> None:
     with mock.patch(
-        "benchmarks.runner.subprocess.run", return_value=_completed("  \n")
+        "peira.benchmarks.runner.subprocess.run", return_value=_completed("  \n")
     ):
         assert get_git_info() == (UNKNOWN_GIT_INFO, UNKNOWN_GIT_INFO)
 
 
 def test_git_missing_from_path_is_treated_as_unknown() -> None:
     with mock.patch(
-        "benchmarks.runner.subprocess.run", side_effect=FileNotFoundError("git")
+        "peira.benchmarks.runner.subprocess.run", side_effect=FileNotFoundError("git")
     ):
         assert get_git_info() == (UNKNOWN_GIT_INFO, UNKNOWN_GIT_INFO)
 
@@ -96,7 +138,7 @@ def test_git_missing_from_path_is_treated_as_unknown() -> None:
 def test_git_is_invoked_with_literal_argv() -> None:
     """Semgrep only accepts a fully static argv list at each call site."""
     with mock.patch(
-        "benchmarks.runner.subprocess.run", return_value=_completed("abc123\n")
+        "peira.benchmarks.runner.subprocess.run", return_value=_completed("abc123\n")
     ) as run:
         get_git_info()
 
@@ -108,7 +150,7 @@ def test_git_is_invoked_with_literal_argv() -> None:
 
 def test_run_ids_do_not_collide_within_one_millisecond() -> None:
     """Parallel runs of the same commit must not overwrite each other's reports."""
-    with mock.patch("benchmarks.runner.time.time", return_value=1_767_225_600.123):
+    with mock.patch("peira.benchmarks.runner.time.time", return_value=1_767_225_600.123):
         ids = {_build_run_id("abcdef1234567890") for _ in range(64)}
     assert len(ids) == 64, "run ids collide when the clock does not advance"
 

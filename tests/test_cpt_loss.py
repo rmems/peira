@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.eval_suite import load_eval_suite
-from benchmarks.scorer_registry import resolve_scorer
-from benchmarks.scorers import ScorerError
+from peira.benchmarks.eval_suite import load_eval_suite
+from peira.benchmarks.scorer_registry import resolve_scorer
+from peira.benchmarks.scorers import ScorerError
 
 
 @pytest.fixture

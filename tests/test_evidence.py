@@ -363,7 +363,7 @@ def test_read_evidence_json_wraps_non_object_records(tmp_path: Path) -> None:
 
 def test_evidence_csv_writer_lives_in_the_installed_package() -> None:
     import peira.evidence_io as io_module
-    from benchmarks.reporting import write_csv as reporting_write_csv
+    from peira.benchmarks.reporting import write_csv as reporting_write_csv
     from peira.csvio import write_csv
 
     assert io_module.write_csv is write_csv

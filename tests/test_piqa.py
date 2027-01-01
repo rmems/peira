@@ -4,9 +4,9 @@ import math
 
 import pytest
 
-from benchmarks.dataset_support import CATALOG, sample_path_for
-from benchmarks.datasets import DatasetSpec
-from benchmarks.piqa.loader import PIQALoader, map_piqa_row, score_piqa
+from peira.benchmarks.dataset_support import CATALOG, sample_path_for
+from peira.benchmarks.datasets import DatasetSpec
+from peira.benchmarks.piqa.loader import PIQALoader, map_piqa_row, score_piqa
 
 
 def test_piqa_sample_jsonl() -> None:

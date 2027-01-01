@@ -39,9 +39,18 @@ apt_install() {
 apt_install curl ca-certificates
 
 # --- Python (uv) ---
+# Match CI (.github/workflows/ci.yml setup-uv version: "0.13.1").
+UV_VERSION="${UV_VERSION:-0.13.1}"
 export PATH="$HOME/.local/bin:$PATH"
-if ! command -v uv >/dev/null 2>&1; then
-  curl -LsSf https://astral.sh/uv/install.sh | sh
+if [ "$(uv --version 2>/dev/null | cut -d ' ' -f 2)" != "$UV_VERSION" ]; then
+  installer="$(mktemp)"
+  curl -LsSf -o "$installer" "https://astral.sh/uv/$UV_VERSION/install.sh"
+  sh "$installer"
+  rm -f "$installer"
+  if ! command -v uv >/dev/null 2>&1; then
+    echo "Error: uv installation failed" >&2
+    exit 1
+  fi
 fi
 # .python-version is 3.14; requires-python >=3.14.
 uv python install 3.14

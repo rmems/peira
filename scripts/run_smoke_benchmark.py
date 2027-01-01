@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "src"))
 
-from benchmarks.runner import run_benchmarks
+from peira.benchmarks.runner import run_benchmarks
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

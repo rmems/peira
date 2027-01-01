@@ -52,7 +52,7 @@ select = [
 ]
 
 [tool.uv.build-backend]
-module-name = ["peira", "benchmarks"]
+module-name = "peira"
 
 [build-system]
 requires = ["uv_build>=0.11.6,<0.12.0"]

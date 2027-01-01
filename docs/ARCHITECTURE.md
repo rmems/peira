@@ -12,7 +12,7 @@ owns quantization qualification and archived experiment tooling.
 
 Loader rows remain `DatasetRecord` (`prompt`, `reference`, `choices`, `answer_index`) so the benchmark runner and `MetricsAccumulator` stay unchanged.
 
-The canonical scored unit is `benchmarks.cases.DatasetCase`:
+The canonical scored unit is `peira.benchmarks.cases.DatasetCase`:
 
 | Field | Role |
 |-------|------|
@@ -24,9 +24,9 @@ The canonical scored unit is `benchmarks.cases.DatasetCase`:
 | `task` | `classification` · `cloze` · `perplexity` · `exact_match_math` |
 | `source` / `metadata` | `jsonl` plus local path, row index, and documented HF id (never fetched here) |
 
-Adapters: `record_to_case`, `case_to_record`, `cases_from_loaded`. Offline samples live in `configs/datasets/*.sample.jsonl` and load through `benchmarks.case_loading.load_sample_cases` with no network access.
+Adapters: `record_to_case`, `case_to_record`, `cases_from_loaded`. Offline samples live in `configs/datasets/*.sample.jsonl` and load through `peira.benchmarks.case_loading.load_sample_cases` with no network access.
 
-Golden scorers (`benchmarks.scorers`) are deterministic. Failures always name `dataset`, `example_id`, `expected`, and `observed`. Inputs and expected outputs are pinned in `tests/fixtures/golden_scorers.json`.
+Golden scorers (`peira.benchmarks.scorers`) are deterministic. Failures always name `dataset`, `example_id`, `expected`, and `observed`. Inputs and expected outputs are pinned in `tests/fixtures/golden_scorers.json`.
 
 ## Runner and reporting
 
@@ -70,13 +70,13 @@ through `load_evidence`, which runs the `_MIGRATIONS` chain; their former
 throughput/latency/VRAM become `preset`, other values `mock_computed`, failed
 rows stay unavailable. These readers preserve existing evidence archives.
 
-Mock speed/VRAM presets live only in `src/benchmarks/fixture_presets.py`
+Mock speed/VRAM presets live only in `src/peira/benchmarks/fixture_presets.py`
 (`mock_performance` refuses any non-mock execution kind). `QuantizationProfile`
 `speed_tps`/`vram_gb` are optional fixture overrides.
 
 ### Adding an adapter
 
-Implement `benchmarks.models.ModelAdapter`: `predict`, `token_logprobs`,
+Implement `peira.benchmarks.models.ModelAdapter`: `predict`, `token_logprobs`,
 `profile`, `spec`, plus `execution_kind` and `capabilities` (a `frozenset` of
 `Capability`). Report real values as `measured`/`imported` metrics or an
 unavailable status. No registry, scheduler or execution framework is added.

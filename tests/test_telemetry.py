@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import tempfile
 from pathlib import Path
+from unittest import mock
 
-
-from benchmarks.reporting import telemetry_to_row
-from benchmarks.telemetry import (
+from peira.benchmarks.reporting import telemetry_to_row
+from peira.benchmarks.telemetry import (
     GPUMetrics,
     SystemSnapshot,
     TelemetrySnapshot,
+    _collect_cuda_version,
     collect_system_snapshot,
     telemetry_to_dict,
     write_telemetry_json,
@@ -117,3 +118,21 @@ def test_telemetry_to_row_empty_matches_populated_keys() -> None:
     assert set(empty) == set(populated)
     assert populated["telemetry_sys_cpu_count_logical"] == 4
     assert empty["telemetry_sys_cpu_count_logical"] is None
+
+
+def test_cuda_probes_use_static_commands() -> None:
+    with mock.patch(
+        "peira.benchmarks.telemetry.shutil.which", return_value="/usr/bin/nvidia-smi"
+    ), mock.patch(
+        "peira.benchmarks.telemetry.subprocess.check_output",
+        return_value="NVIDIA-SMI 550.54.14    CUDA Version: 12.4",
+    ) as check_output:
+        assert _collect_cuda_version() == "12.4"
+
+    check_output.assert_called_once()
+    assert check_output.call_args.args[0] == ["nvidia-smi"]
+
+
+def test_cuda_probe_falls_back_when_tools_are_absent() -> None:
+    with mock.patch("peira.benchmarks.telemetry.shutil.which", return_value=None):
+        assert _collect_cuda_version() is None

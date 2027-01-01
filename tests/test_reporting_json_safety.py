@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.jsonio import json_safe, write_json
+from peira.benchmarks.jsonio import json_safe, write_json
 
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -78,7 +78,7 @@ def test_json_safe_leaves_non_float_values_alone() -> None:
 
 def test_benchmark_report_of_a_nan_metric_is_valid_json(tmp_path: Path) -> None:
     """End-to-end: the benchmark writer goes through the same guard."""
-    from benchmarks.reporting import write_json as writer  # re-exported
+    from peira.benchmarks.reporting import write_json as writer  # re-exported
 
     writer(
         tmp_path / "json" / "run.json",
@@ -89,8 +89,8 @@ def test_benchmark_report_of_a_nan_metric_is_valid_json(tmp_path: Path) -> None:
 
 
 def test_reporting_still_re_exports_the_writers() -> None:
-    """`benchmarks.reporting` is the import site three modules already use."""
-    from benchmarks import jsonio, reporting
+    """`peira.benchmarks.reporting` is the import site three modules already use."""
+    from peira.benchmarks import jsonio, reporting
 
     assert reporting.write_json is jsonio.write_json
     assert reporting.json_safe is jsonio.json_safe
@@ -103,7 +103,7 @@ def test_standalone_telemetry_artifact_is_valid_json(tmp_path: Path) -> None:
     `write_telemetry_json` called `json.dump` directly, so `<run>.telemetry.json`
     could be invalid even when the main report was clean.
     """
-    from benchmarks.telemetry import (
+    from peira.benchmarks.telemetry import (
         SystemSnapshot,
         TelemetrySnapshot,
         write_telemetry_json,
@@ -134,7 +134,7 @@ def test_standalone_telemetry_artifact_is_valid_json(tmp_path: Path) -> None:
 
 def test_benchmark_run_writes_no_invalid_json_anywhere(tmp_path: Path) -> None:
     """Every JSON file a run produces must parse strictly, telemetry included."""
-    from benchmarks.runner import run_benchmarks
+    from peira.benchmarks.runner import run_benchmarks
 
     config = Path("configs/benchmark.sample.json")
     run_benchmarks(config, tmp_path, ["json", "csv"], 42)
